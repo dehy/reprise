@@ -1,0 +1,46 @@
+# Hosting on Scaleway
+
+The reference deployment runs on Scaleway, Paris region. Nothing in the code is Scaleway-specific: snapshots go through the S3 API, and the server is a container.
+
+## Which storage for what
+
+| | Object Storage | File Storage | Block Storage / local SSD |
+|---|---|---|---|
+| What it is | S3 API, HTTP requests | Managed network file system | A disk attached to one instance |
+| Latency per read | Milliseconds to tens of milliseconds (one HTTP request) | Network round trip per uncached read | Sub-millisecond |
+| Fits random reads of a mmap'd index | No | Poorly | **Yes** |
+| Shared by several servers | Yes | Yes | No |
+| Price (Dec 2026) | ~€0.015/GB/month (Standard, multi-AZ); **requests and ingress free**; 75 GB/month internet egress free, then €0.01/GB | Public beta, Paris only, 25 GB – 50 TB; price to check | See the pricing page |
+| **Our use** | **Keep and distribute snapshots** | **Not used** | **Serve requests** |
+
+### Why not serve from Object Storage, as the question was asked
+
+Every lookup reads a few small pages of an index and a document. From local disk that is microseconds. From object storage each read is an HTTP request: a lookup would cost one to three round trips (tens of milliseconds), and a search, which jumps around a full-text index, dozens. Object storage has no request fees at Scaleway, so this is about latency, not cost.
+
+So object storage is the **source of truth** for snapshots (cheap, durable, shared by every server and by anyone who wants to run a mirror), and each server keeps **one local copy** on its own disk.
+
+### Why not File Storage
+
+It solves sharing one writable file system between several machines. We have nothing to share that object storage does not already share, our data is read-only, and a network file system under a memory-mapped index brings back the latency problem above. It is also still in public beta.
+
+### Could the server read object storage directly?
+
+Later, maybe, for very small or cold deployments: snapshots are immutable, so the server could fetch pages with HTTP range requests and keep a bounded local cache (the way SQLite-over-HTTP projects do). That trades latency for disk. It is listed in [open questions](open-questions.md), not planned.
+
+## Reference deployment
+
+| Part | Shape | Notes |
+|---|---|---|
+| Bucket | One Object Storage bucket, Paris | `snapshots/<dump-id>/`; keep the last 2 snapshots (lifecycle rule) |
+| Server | One small instance: 2 vCPU, 4 GB RAM, Block Storage sized for **two** snapshots | Two so a new snapshot is downloaded before the old one is dropped. More RAM only means more page cache |
+| Builder | A temporary, larger instance, twice a week, deleted when the build is uploaded | How it is started is an [open question](open-questions.md) |
+
+Traffic between an instance and a bucket in the same region is not billed as internet egress; only users downloading snapshots from outside are.
+
+Rough monthly cost, to be measured: two 60 GB snapshots in the bucket ≈ €2, plus the server instance and its volume, plus a few hours of builder instance a month.
+
+## Sources
+
+- [Scaleway storage pricing](https://www.scaleway.com/en/pricing/storage/)
+- [Scaleway File Storage](https://www.scaleway.com/en/file-storage/)
+- [MusicBrainz full export directory](https://data.metabrainz.org/pub/musicbrainz/data/fullexport/)

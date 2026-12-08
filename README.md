@@ -1,0 +1,48 @@
+# Reprise
+
+**A lightweight, read-only server compatible with the [MusicBrainz](https://musicbrainz.org) web service (`/ws/2`), written in Rust.**
+
+*Reprise*: a passage played again. Reprise plays the MusicBrainz API again, from the MusicBrainz data dumps, on a fraction of the hardware.
+
+> **Status: design.** Nothing runs yet. The [roadmap](docs/roadmap/README.md) says what comes next.
+>
+> Reprise is an independent project. It is not affiliated with or endorsed by the MetaBrainz Foundation. MusicBrainz is a trademark of the MetaBrainz Foundation.
+
+## Why
+
+Running your own MusicBrainz mirror today ([musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker)) means PostgreSQL, Solr, Redis and the Perl server: about **350 GB of disk and 16 GB of RAM**. The public service at musicbrainz.org is rate limited to one request per second.
+
+Most API users only **read**. Reading needs neither a relational database that accepts edits nor a full edit history. Reprise:
+
+1. **builds** an immutable, compact, read-optimised snapshot from each twice-weekly MusicBrainz dump, once, on a temporary machine;
+2. **stores** it in object storage;
+3. **serves** `/ws/2` from that snapshot with a single small Rust binary.
+
+Targets (hypotheses until [M0](docs/roadmap/m0-spike.md) measures them): **under 60 GB of disk and 2 GB of RAM** for the server, single-digit millisecond lookups.
+
+## What it covers
+
+| | |
+|---|---|
+| Lookups | `/ws/2/<entity>/<mbid>?inc=…` for every core entity type |
+| Browse | `/ws/2/<entity>?<linked-entity>=<mbid>&limit=&offset=` |
+| Search | `/ws/2/<entity>?query=…` (Lucene syntax, same fields) |
+| Other lookups | `discid`, `isrc`, `iswc`, `url?resource=` |
+| Formats | XML (default) and JSON (`fmt=json` or `Accept: application/json`) |
+| Not covered | Submissions (tags, ratings, ISRCs, barcodes), collections, anything that needs a MusicBrainz account |
+
+Details: [API compatibility](docs/compatibility.md).
+
+## Documentation
+
+Start with [docs/README.md](docs/README.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+
+## License
+
+Code: [GNU AGPL v3.0 or later](LICENSE).
+
+Data served by Reprise comes from the MusicBrainz dumps and keeps their licenses: core data is [CC0](https://creativecommons.org/publicdomain/zero/1.0/), supplementary data (tags, ratings, annotations…) is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). See [MusicBrainz License](https://musicbrainz.org/doc/About/Data_License). If you use MusicBrainz data commercially, please [support MetaBrainz](https://metabrainz.org/supporters).

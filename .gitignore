@@ -1,0 +1,5 @@
+/target
+# Dumps, snapshots and indexes never go in the repository.
+/data
+.env
+.DS_Store

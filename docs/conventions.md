@@ -1,0 +1,51 @@
+# Conventions
+
+## Milestones
+
+- One milestone at a time, in the order of the [roadmap](roadmap/README.md).
+- **Docs first**: the milestone file (scope, acceptance criteria) and the design sections it needs are the first commit of its branch.
+- At the end of a milestone: demonstrate every acceptance criterion, tick them, update the roadmap status and the root README, and list what was deferred and any new open question.
+- One branch and one pull request per milestone; side changes go in their own branch (a `git worktree` is the easiest way).
+
+## Rust
+
+- Stable toolchain pinned in `rust-toolchain.toml`, edition 2024.
+- `rustfmt`, and `clippy` with warnings denied in CI.
+- No `unwrap()` / `expect()` outside tests and startup code.
+- Errors: `thiserror` in libraries, `anyhow` only in binaries.
+- Logs with `tracing`, metrics on `/metrics` (Prometheus).
+- A new dependency needs a reason in its pull request. Prefer what the workspace already uses.
+
+## Licensing
+
+- SPDX header in every source file, checked by `scripts/check-spdx.sh`:
+
+  ```rust
+  // SPDX-License-Identifier: AGPL-3.0-or-later
+  ```
+
+- No code copied or ported from `musicbrainz-server`, `sir` or other MetaBrainz projects. Read them to understand behaviour; write ours from scratch.
+
+## Tests
+
+- Unit tests per crate.
+- **Fixtures**: small, hand-made excerpts of dump tables in `tests/fixtures/`, enough to build a tiny snapshot in CI. Never a real dump in the repository.
+- **Compatibility fixtures**: responses recorded from the oracle mirror for the same fixture data, compared structurally. See [API compatibility](compatibility.md#how-we-test-it).
+- **Benchmarks** on a real dump, before each release, with figures written in the release notes.
+- Anything that calls musicbrainz.org stays under 1 request per second and sends a `User-Agent` naming Reprise.
+
+## Commits and pull requests
+
+- [Conventional Commits](https://www.conventionalcommits.org/), scoped by crate or area: `feat(server): …`, `fix(build): …`, `docs(roadmap): …`.
+- Small, reviewable commits. Pull requests describe what changed, how it was tested, and any compatibility difference introduced.
+
+## Releases
+
+- Semantic versioning, `vX.Y.Z` tags on `main`. `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/).
+- CI publishes the image it tested to `ghcr.io/dehy/reprise` for amd64 and arm64. Pull requests never publish.
+- The snapshot format has its own version in the manifest. A server refuses a snapshot whose major version it does not know.
+
+## GitHub Actions
+
+- Actions pinned to a commit SHA, with their version in a comment. Dependabot keeps them up to date.
+- Workflows ask for the least permissions (`contents: read` by default).
