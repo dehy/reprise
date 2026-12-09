@@ -2,7 +2,7 @@
 
 How Reprise answers a lookup in a tenth of a millisecond: the work is done once, when the snapshot is built, and a request only reads what was prepared for it.
 
-> **Status.** The document store below is implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Redirects, browse indexes, secondary keys and search are planned and described at the end.
+> **Status.** The document store and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Redirects, browse indexes, secondary keys and search are planned and described at the end.
 
 ## The idea: answer from prepared documents
 
@@ -63,6 +63,30 @@ document i = docs[end(i-1) … end(i)]                  (example values)
 - The reader refuses an index whose size is not a whole number of records, or whose last record does not end where the documents end.
 - The same documents give byte-identical files, so a snapshot can be checked by its checksums.
 
+## Manifest
+
+`manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
+
+```json
+{
+  "format": "1.0",
+  "dump": "20261205-002220",
+  "counts": { "artist": 3061239, "release": 5986825 },
+  "files": [
+    { "path": "release.docs", "size": 7244590630, "sha256": "…" }
+  ]
+}
+```
+
+| Check | When | Refused if |
+|---|---|---|
+| **Format version** | Opening | The major version is not one this server knows. A newer minor version is accepted. |
+| **Paths** | Opening | A listed path is absolute or leaves the snapshot directory (`..`). |
+| **Sizes** | Opening | A listed file is missing or has another size. Cheap: nothing is read. |
+| **SHA-256** | Once, after a download | A file's content differs from the manifest. |
+
+The manifest holds no build time or host name, so the same dump gives the same manifest.
+
 ## Measured against SQLite
 
 Same documents, same dictionaries, same machine (8 vCPU, 32 GB), dump of 2026-12-05:
@@ -89,7 +113,6 @@ The same principles (built once, sorted, memory-mapped, immutable) apply to the 
 
 | Part | Shape | Milestone |
 |---|---|---|
-| **Manifest** | Format version, dump id, every file with its size and SHA-256, entity counts. Written last: a snapshot without one is incomplete. | M1 |
 | **Redirects** | Sorted array of (merged MBID, current MBID) | M1 |
 | **Browse indexes** | Sorted (linked entity, sort key) → MBID, so a page of results is a range read | M5 |
 | **Secondary keys** | Sorted disc ID, ISRC, ISWC and URL → MBIDs | M5 |

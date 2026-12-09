@@ -22,7 +22,7 @@
 - [x] Store experiment results in this file (dump id, machine, every figure above) and the store decision in [decisions.md](../decisions.md).
 - [ ] CI builds a snapshot from the fixtures and checks every fixture entity, every redirect and the manifest.
 - [ ] Building twice from the same dump gives byte-identical files.
-- [ ] A snapshot with a missing manifest, a wrong checksum or an unknown major version is refused, each covered by a test.
+- [x] A snapshot with a missing manifest, a wrong checksum or an unknown major version is refused, each covered by a test.
 - [ ] A corrupt download or a bad signature stops the build before anything is loaded, each covered by a test.
 - [ ] One run on a real dump, on an 8 vCPU / 32 GB / 150 GB machine, from download to uploaded snapshot, with time, peak RAM, peak disk and size per part recorded here. Target: under 1 hour, under 30 GB without search indexes.
 - [ ] The reader's anonymous memory for lookups on the real snapshot is measured and the README's RAM target confirmed or corrected.

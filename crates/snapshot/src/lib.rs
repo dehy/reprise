@@ -2,6 +2,7 @@
 
 //! The snapshot format shared by `reprise-build` and `reprise-server`.
 
+pub mod manifest;
 pub mod store;
 
 use std::path::PathBuf;
@@ -20,8 +21,12 @@ pub enum Error {
     BadMbid(String),
     #[error("documents must be added in strictly increasing MBID order")]
     Unsorted,
-    #[error("{path}: corrupt store: {reason}")]
+    #[error("{path}: corrupt: {reason}")]
     Corrupt { path: PathBuf, reason: &'static str },
+    #[error("{0}: no manifest, the snapshot is incomplete")]
+    Incomplete(PathBuf),
+    #[error("snapshot format {0} is not supported by this version of Reprise")]
+    UnsupportedFormat(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
