@@ -28,6 +28,58 @@
 - [ ] The reader's anonymous memory for lookups on the real snapshot is measured and the README's RAM target confirmed or corrected.
 - [ ] `docs/architecture.md` describes the snapshot format as built.
 
+## Store experiment results
+
+Dump `20261205-002220` (the M0 dump), measured on 2026-12-09 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB block volume (15K IOPS), Ubuntu 24.04, DuckDB 2.0.1, Rust 1.100.1. Instance deleted afterwards. Both stores hold the same documents (JSON shaped like the API output, zstd level 3, a 112 KB dictionary per entity type), written in MBID order.
+
+### Build
+
+| Step | Time | Peak RAM |
+|---|---|---|
+| Download `mbdump` and `mbdump-derived` | about 3 min | — |
+| Unpack, load 32 tables into DuckDB | 3 min + 1 min | 9.8 GB |
+| Artist documents, sorted | 16 s | 9.9 GB |
+| Media and tracks, 16 chunks | 16 × 35 s | 19.3 GB |
+| Release documents, 16 chunks each sorted by MBID, then `sort -m` | 16 × 26 s + 90 s | 16.9 GB |
+
+Sorting each chunk in DuckDB and merging the chunk files costs 90 s for 49 GB of JSON. Peak disk: 113 GB, during the merge, with every intermediate file kept.
+
+### Size and write time
+
+| | Documents | SQLite (rowid table, 64 KB pages) | Minimal format (`.docs` + `.idx` + `.dict`) |
+|---|---|---|---|
+| Releases | 5,986,825; 6.9 GB compressed | 7.37 GB, 331 s | **7.05 GB**, **301 s** |
+| Artists | 3,061,239; 0.44 GB compressed | 0.59 GB, 20 s | **0.51 GB**, **18 s** |
+
+Writing in MBID order made SQLite 8 times faster and half the size compared with M0 (15.0 GB, 44 min). Both writers are now bound by JSON parsing and compression on one core; the minimal format has no other overhead than its 24-byte index record.
+
+### Lookups (random MBIDs, read + decompress + parse JSON)
+
+| Store | Run | Threads | Lookups/s | p50 | p99 |
+|---|---|---|---|---|---|
+| Releases, SQLite | cold (after `drop_caches`) | 1 | 703 | 0.80 ms | 12.1 ms |
+| Releases, minimal | cold | 1 | 775 | **0.08 ms** | 12.7 ms |
+| Releases, SQLite | first read of 100,000 ids | 1 | 1,686 | 0.14 ms | 1.5 ms |
+| Releases, minimal | first read of 100,000 ids | 1 | **12,380** | **0.06 ms** | **0.35 ms** |
+| Releases, SQLite | warm | 2 | 18,583 | 0.09 ms | 0.37 ms |
+| Releases, minimal | warm | 2 | **24,249** | **0.07 ms** | **0.34 ms** |
+| Releases, SQLite | warm | 8 | 48,419 | 0.13 ms | 0.62 ms |
+| Releases, minimal | warm | 8 | **65,489** | **0.10 ms** | **0.55 ms** |
+| Artists, SQLite | warm | 8 | 251,057 | 0.022 ms | 0.068 ms |
+| Artists, minimal | warm | 8 | **831,478** | **0.006 ms** | **0.043 ms** |
+
+- **Cold and first reads favour the minimal format**: a lookup touches one 4 KB index page and the document's own pages, where SQLite reads 64 KB pages from two B-trees (the MBID index, then the table).
+- **Warm**, the minimal format is 1.3 times faster on releases and 3.3 times on artists, where decompression is cheap and the store's own overhead shows.
+- The 1-thread "first read" row is the first pass over 100,000 ids after a cold run of 10,000: mostly uncached, which is what a server sees after a snapshot swap.
+
+### Memory
+
+The minimal format's process holds **8 MB of anonymous memory with 1 thread and 26 MB with 8**, with the store open; everything else is memory-mapped file pages, which the kernel can drop. The SQLite figures (2–36 MB) were read after its connections closed and understate it. The README's 2 GB target holds for lookups with a wide margin; the server's own memory (HTTP, search) is measured with the server.
+
+### Proposed decision
+
+**The minimal format**, as implemented in `crates/snapshot`: smaller, ten times faster at the median on cold reads, seven times the throughput on first reads, faster warm, and a few hundred lines with no dependency beyond `zstd` and `memmap2`. SQLite's advantage, inspecting a store with standard tools, can come from a small `reprise-snapshot` dump command if ever needed.
+
 ## Not in M1
 
 - `inc=` contents beyond releases' media and tracks (M2), browse indexes and secondary keys (M5), search indexes (M6).
