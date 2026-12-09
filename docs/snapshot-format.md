@@ -1,0 +1,96 @@
+# Snapshot format
+
+How Reprise answers a lookup in a tenth of a millisecond: the work is done once, when the snapshot is built, and a request only reads what was prepared for it.
+
+> **Status.** The document store below is implemented (`crates/snapshot`) and measured on a real dump. Adopting it over SQLite is the store decision of [M1](roadmap/m1-builder.md#store-experiment-results), proposed and pending review. Redirects, browse indexes, secondary keys and search are planned and described at the end.
+
+## The idea: answer from prepared documents
+
+The MusicBrainz database is built for editing: a release is spread over a dozen tables (release, medium, track, recording, artist credit, label, release event…), and an API request joins them each time.
+
+Reprise does those joins once per dump, in the builder, and stores the result: **one document per entity, already shaped like the API's JSON output**, with the summaries of the entities it links to (the artist credits, the recordings of each track, the labels). Answering a lookup then means finding one document and decompressing it. Nothing is joined, sorted or aggregated at request time.
+
+## What a lookup costs
+
+`GET /ws/2/release/79ed3ff2-1b33-3245-8755-947554bc8b3d?inc=recordings`
+
+1. **Parse the MBID** into its 16 bytes.
+2. **Find it** by binary search in `release.idx`: 6.0 million records, so 23 comparisons. The first levels of the search are shared by every lookup and stay in memory; a cold lookup reads a few 4 KB pages.
+3. **Slice the document** out of `release.docs`: the index gives where it ends, the previous record where it starts.
+4. **Decompress** it with the release dictionary: 1.2 KB on disk on average, about 8 KB of JSON.
+5. **Shape the answer**: keep what `inc=` asks for, write JSON or XML.
+
+Steps 2 to 4, plus parsing the JSON, took 0.06 ms at the median on the 2026-12-05 dump ([measurements](roadmap/m1-builder.md#store-experiment-results)).
+
+## The document store
+
+One store per entity type, three files, all written once and never modified:
+
+| File | Contents |
+|---|---|
+| `release.dict` | The zstd dictionary for releases (112 KB) |
+| `release.docs` | Every release document, compressed, one after the other, in MBID order |
+| `release.idx` | One 24-byte record per document, in MBID order: the MBID, then where the document ends in `.docs` |
+
+```
+release.idx, 24 bytes a record          release.docs, byte ranges
+MBID (16 bytes)    end (8 bytes)
+0001a3…            1,104      ──────▶   [0 … 1,104)        document 0
+0001b7…            2,391      ──────▶   [1,104 … 2,391)    document 1
+0002f0…            3,012      ──────▶   [2,391 … 3,012)    document 2
+…                  …                    …
+
+document i = docs[end(i-1) … end(i)]                  (example values)
+```
+
+### Why each choice
+
+| Choice | Why |
+|---|---|
+| **Documents shaped like the API's JSON** | A JSON lookup needs no conversion, and XML is written from the same parsed document. |
+| **Linked entities embedded** | One read per lookup, instead of one per artist, recording or label. The repetition this creates is what the dictionary removes. |
+| **MBIDs as 16 bytes, sorted** | Half the size of the text form, and the byte order equals the text order, so sorting is the same everywhere: in the builder (DuckDB sorts the text), in the files, in the search. |
+| **A sorted array, not a tree** | Binary search over fixed-size records needs no pages, no pointers, no balancing. The index of all releases is 144 MB. |
+| **End offsets only** | A document starts where the previous one ends: no length field and no extra record for the end of the file. |
+| **One zstd frame per document** | Each document decompresses on its own, so a lookup never reads its neighbours. |
+| **One dictionary per entity type** | A single small document compresses poorly: the compressor has seen nothing like it before. A dictionary trained on 100,000 documents of the same type gives it that knowledge: releases shrink from 9.7 GB to 6.9 GB, artists from 1.0 GB to 0.44 GB. |
+| **Memory-mapped files** | The kernel's page cache is the only cache. The process itself holds 8 MB with one thread, 26 MB with eight: the files' pages are shared, cached when there is memory and dropped when there is not. |
+| **Immutable files** | No locks, no journal, no write path: any number of threads read at once. A new dump is a new directory, swapped in whole. |
+
+### Integrity
+
+- The writer refuses an MBID that is not greater than the previous one, so the order and the absence of duplicates are guaranteed by construction.
+- The reader refuses an index whose size is not a whole number of records, or whose last record does not end where the documents end.
+- The same documents give byte-identical files, so a snapshot can be checked by its checksums.
+
+## Measured against SQLite
+
+Same documents, same dictionaries, same machine (8 vCPU, 32 GB), dump of 2026-12-05:
+
+| | SQLite (rowid table, 64 KB pages) | This format |
+|---|---|---|
+| Release store | 7.37 GB | 7.05 GB |
+| Cold release lookup, median | 0.80 ms | 0.08 ms |
+| First read of 100,000 releases, 1 thread | 1,686 per second | 12,380 per second |
+| Warm release lookups, 8 threads | 48,419 per second | 65,489 per second |
+| Warm artist lookups, 8 threads | 251,057 per second | 831,478 per second |
+
+SQLite reads two B-trees per lookup (the MBID index, then the table) in 64 KB pages; this format reads one small index page and the document's own bytes. All figures and the method: [M1 results](roadmap/m1-builder.md#store-experiment-results).
+
+## Limits
+
+- **Read-only by design.** Changing one document means building a new snapshot. That is the point: the data changes twice a week, with each dump.
+- **A document is decompressed whole.** Very large releases (box sets with thousands of tracks) cost more to read than the median; they are rare.
+- **Each document records its size** in its zstd frame, so the reader allocates exactly what it needs. It refuses a size over 256 MB, far above any real document, so a corrupt frame cannot make it allocate without bound.
+
+## Planned
+
+The same principles (built once, sorted, memory-mapped, immutable) apply to the other parts of a snapshot, built in later milestones:
+
+| Part | Shape | Milestone |
+|---|---|---|
+| **Manifest** | Format version, dump id, every file with its size and SHA-256, entity counts. Written last: a snapshot without one is incomplete. | M1 |
+| **Redirects** | Sorted array of (merged MBID, current MBID) | M1 |
+| **Browse indexes** | Sorted (linked entity, sort key) → MBID, so a page of results is a range read | M5 |
+| **Secondary keys** | Sorted disc ID, ISRC, ISWC and URL → MBIDs | M5 |
+| **Search** | One Tantivy full-text index per entity type, with MusicBrainz's field names | M6 |

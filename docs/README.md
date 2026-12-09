@@ -18,6 +18,7 @@ These files are also published as the project site, [dehy.github.io/reprise](htt
 | Document | Contents |
 |---|---|
 | [Architecture](architecture.md) | Builder, snapshot format, server, and how a request is answered |
+| [Snapshot format](snapshot-format.md) | The files a snapshot is made of, and why a lookup reads them so fast |
 | [API compatibility](compatibility.md) | Endpoints, formats, what is out of scope, how we test compatibility, known differences |
 | [Hosting on Scaleway](hosting.md) | Object Storage vs File Storage vs Block Storage, the reference deployment and its cost |
 

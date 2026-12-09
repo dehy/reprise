@@ -232,8 +232,15 @@ impl Reader<'_> {
             .zip(usize::try_from(end).ok())
             .and_then(|(s, e)| self.store.docs.get(s..e))
             .ok_or_else(|| corrupt("document offsets out of range"))?;
+        // The writer records each document's size in its frame: allocate exactly that.
+        let size = zstd::zstd_safe::get_frame_content_size(frame)
+            .ok()
+            .flatten()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n <= MAX_DOC)
+            .ok_or_else(|| corrupt("document size missing or too large"))?;
         self.decompressor
-            .decompress(frame, MAX_DOC)
+            .decompress(frame, size)
             .map(Some)
             .map_err(|_| corrupt("document does not decompress"))
     }
@@ -307,6 +314,20 @@ mod tests {
         w.add([2; 16], b"{}").unwrap();
         assert!(matches!(w.add([1; 16], b"{}"), Err(Error::Unsorted)));
         assert!(matches!(w.add([2; 16], b"{}"), Err(Error::Unsorted)));
+    }
+
+    #[test]
+    fn reports_a_corrupt_document() {
+        let dir = tempdir("corrupt");
+        build(&dir);
+        let file = path(&dir, "release", "docs");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes[..4].copy_from_slice(b"junk");
+        std::fs::write(&file, bytes).unwrap();
+        let store = Store::open(&dir, "release").unwrap();
+        let mut r = store.reader().unwrap();
+        assert!(matches!(r.get(&docs()[0].0), Err(Error::Corrupt { .. })));
+        assert!(r.get(&docs()[1].0).unwrap().is_some());
     }
 
     #[test]

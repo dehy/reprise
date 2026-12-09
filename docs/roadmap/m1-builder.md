@@ -76,6 +76,8 @@ Writing in MBID order made SQLite 8 times faster and half the size compared with
 
 The minimal format's process holds **8 MB of anonymous memory with 1 thread and 26 MB with 8**, with the store open; everything else is memory-mapped file pages, which the kernel can drop. The SQLite figures (2–36 MB) were read after its connections closed and understate it. The README's 2 GB target holds for lookups with a wide margin; the server's own memory (HTTP, search) is measured with the server.
 
+These lookups were measured before the reader allocated each document's exact size (it reserved the 256 MB maximum each time); both stores' benchmark paths had that overhead.
+
 ### Proposed decision
 
 **The minimal format**, as implemented in `crates/snapshot`: smaller, ten times faster at the median on cold reads, seven times the throughput on first reads, faster warm, and a few hundred lines with no dependency beyond `zstd` and `memmap2`. SQLite's advantage, inspecting a store with standard tools, can come from a small `reprise-snapshot` dump command if ever needed.

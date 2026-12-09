@@ -57,12 +57,4 @@ A directory, immutable, named by dump id (`20261205-002220`):
 
 Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. The key-value store for documents, redirects, browse indexes and secondary keys is chosen in M1: SQLite as tested in M0 doubled the size of release documents, so a SQLite rowid table with large pages is compared with a minimal immutable format (compressed documents in one file, a sorted MBID → offset index). See [open questions](open-questions.md).
 
-The minimal format, implemented in `crates/snapshot` (`store` module) and under test against SQLite:
-
-| File | Contents |
-|---|---|
-| `<name>.dict` | The zstd dictionary of this entity type |
-| `<name>.docs` | Compressed documents, one zstd frame after the other, in MBID order |
-| `<name>.idx` | One 24-byte record per document, sorted by MBID: the 16-byte MBID, then the document's end offset in `.docs` (u64, little endian). A document starts where the previous one ends |
-
-A lookup is a binary search in the memory-mapped index and one decompression from the memory-mapped documents. The writer refuses MBIDs out of order or repeated; the reader refuses an index that is not a whole number of records or does not end where the documents end. The same input gives byte-identical files.
+The minimal format, its files and why each choice makes lookups fast: [Snapshot format](snapshot-format.md).
