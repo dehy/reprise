@@ -5,11 +5,9 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{Error, Result, io};
 
@@ -45,24 +43,6 @@ fn corrupt(path: &Path, reason: &'static str) -> Error {
         path: path.to_owned(),
         reason,
     }
-}
-
-fn sha256(path: &Path) -> Result<String> {
-    let mut file = io(path, File::open(path))?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = io(path, file.read(&mut buf))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
 }
 
 /// Every file under `dir` except the manifest, as sorted `/`-separated paths.
@@ -104,7 +84,7 @@ impl Manifest {
                 let p = dir.join(&rel);
                 Ok(FileEntry {
                     size: io(&p, std::fs::metadata(&p))?.len(),
-                    sha256: sha256(&p)?,
+                    sha256: crate::sha256_file(&p)?,
                     path: rel,
                 })
             })
@@ -161,7 +141,7 @@ impl Manifest {
     pub fn verify(&self, dir: &Path) -> Result<()> {
         for f in &self.files {
             let p = safe(dir, &f.path)?;
-            if sha256(&p)? != f.sha256 {
+            if crate::sha256_file(&p)? != f.sha256 {
                 return Err(corrupt(&p, "checksum differs from the manifest"));
             }
         }

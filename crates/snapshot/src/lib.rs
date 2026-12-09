@@ -8,6 +8,8 @@ pub mod store;
 
 use std::path::{Path, PathBuf};
 
+use sha2::Digest;
+
 /// An MBID in its 16-byte binary form. Byte order sorts like the text form.
 pub type Mbid = [u8; 16];
 
@@ -38,6 +40,25 @@ pub(crate) fn io<T>(path: &Path, r: std::io::Result<T>) -> Result<T> {
         path: path.to_owned(),
         source,
     })
+}
+
+/// SHA-256 of a file's content, in lowercase hex.
+pub fn sha256_file(path: &Path) -> Result<String> {
+    let mut file = io(path, std::fs::File::open(path))?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = io(path, std::io::Read::read(&mut file, &mut buf))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 /// Index of the `N`-byte record whose first 16 bytes are `key`, in records
