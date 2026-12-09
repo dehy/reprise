@@ -17,6 +17,7 @@ These decisions are fixed. If one looks wrong, stop and ask instead of working a
 | Linked entities | **Summaries of linked entities are embedded** in each document (artist credits, recordings in tracks, labels), so a lookup is one read. |
 | Document store | **A minimal immutable format** (`crates/snapshot`): compressed documents in one file, a sorted MBID → offset index searched over a memory map. Chosen over SQLite in [M1](roadmap/m1-builder.md#store-experiment-results): smaller, ten times faster at the median on cold reads. See [Snapshot format](snapshot-format.md). |
 | Build order | The builder writes documents **sorted by MBID**, streaming them into the store, with no intermediate JSON files. |
+| HTTP server | **`axum` on `tokio`** in `reprise-server`. Chosen for [M2](roadmap/m2-lookups.md#choices): `tokio` is already in the builder, and routing, query parsing and headers come ready-made. |
 | Search | **Built into the server** with an embedded full-text index. No Solr, no Elasticsearch, no second service. |
 | Hosting | Reference deployment on **Scaleway** (Paris region). Nothing in the code is Scaleway-specific: object storage is used through the S3 API. |
 | Deployment | One **container image** per release (amd64 and arm64), published to GHCR. |
