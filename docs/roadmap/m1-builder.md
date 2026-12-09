@@ -15,18 +15,18 @@
    4. **Build redirects**: merged MBID → current MBID, for every entity type.
    5. **Write the manifest**, then **upload** the snapshot to `<destination>/<dump-id>/`, where the destination is a URL (`s3://<bucket>/snapshots` or `file:///<dir>`), manifest last.
 4. **Fixtures**: hand-made excerpts of the needed tables in `tests/fixtures/`, enough for CI to build a tiny snapshot and read every document back.
-5. **Remove `crates/spike`** once the experiment and the builder replace it.
+5. **Remove `crates/spike`** once the experiment and the builder replace it. Done after the real run, whose lookup benchmark was its last use; it stays in the history at commit `978dd91`.
 
 ## Acceptance criteria
 
 - [x] Store experiment results in this file (dump id, machine, every figure above) and the store decision in [decisions.md](../decisions.md).
 - [x] CI builds a snapshot from the fixtures and checks every fixture entity, every redirect and the manifest (`builds_the_fixture_dump_the_same_way_twice`: the fixture tables are packed like a real dump and go through unpacking, loading and building).
-- [ ] Building twice from the same dump gives byte-identical files. Checked on the fixtures in CI; to check again on the real dump.
+- [x] Building twice from the same dump gives byte-identical files: in CI on the fixtures, and on the real dump ([results](#real-run-results)).
 - [x] A snapshot with a missing manifest, a wrong checksum or an unknown major version is refused, each covered by a test.
 - [x] A corrupt download or a bad signature stops the build before anything is loaded, each covered by a test.
-- [ ] One run on a real dump, on an 8 vCPU / 32 GB / 150 GB machine, from download to uploaded snapshot, with time, peak RAM, peak disk and size per part recorded here. Target: under 1 hour, under 30 GB without search indexes.
-- [ ] The reader's anonymous memory for lookups on the real snapshot is measured and the README's RAM target confirmed or corrected.
-- [ ] `docs/architecture.md` describes the snapshot format as built.
+- [x] One run on a real dump, on an 8 vCPU / 32 GB / 150 GB machine, from download to uploaded snapshot, with time, peak RAM, peak disk and size per part recorded here. Target: under 1 hour, under 30 GB without search indexes. **33 minutes, 12.6 GB** ([results](#real-run-results)).
+- [x] The reader's anonymous memory for lookups on the real snapshot is measured and the README's RAM target confirmed or corrected: **2–27 MB**, the 2 GB target holds for lookups ([results](#lookups-on-the-real-snapshot)).
+- [x] `docs/architecture.md` describes the snapshot format as built.
 
 ## Store experiment results
 
@@ -81,6 +81,59 @@ These lookups were measured before the reader allocated each document's exact si
 ### Decision
 
 **The minimal format**, recorded in [decisions.md](../decisions.md),, as implemented in `crates/snapshot`: smaller, ten times faster at the median on cold reads, seven times the throughput on first reads, faster warm, and a few hundred lines with no dependency beyond `zstd` and `memmap2`. SQLite's advantage, inspecting a store with standard tools, can come from a small `reprise-snapshot` dump command if ever needed.
+
+## Real run results
+
+Dump `20261205-002220`, built on 2026-12-09 with `reprise-build` at commit `a862e6f` on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, DuckDB 2.0.1 (bundled), `--memory 24GB`. Instance deleted afterwards; the snapshot was uploaded to a temporary bucket.
+
+### Time, memory, disk
+
+| Step | Time | Peak RSS |
+|---|---|---|
+| `fetch`: download 4 archives (8.5 GB), `gpgv`, SHA-256 | 8 min 2 s | 15 MB |
+| `build`: unpack 67 tables, load into DuckDB, 13 entity types, redirects, manifest | 23 min 5 s | 24 GB (the DuckDB limit) |
+| `upload` to Object Storage, same region | 2 min 19 s (90 MB/s) | 288 MB |
+| **From download to uploaded snapshot** | **33 min 26 s** | |
+
+Peak disk: **43 GB** used on the volume, against 113 GB for the store experiment: one chunk of documents on disk at a time, and the unpacked tables deleted once loaded. Not counted: compiling the builder (10 min, once per machine).
+
+A second build of the same dump on the same machine (23 min 22 s) gave a **byte-identical** snapshot: every file's SHA-256 matches, the trained dictionaries included. A second `upload` of the same dump was refused, and every object in the bucket has the size the manifest lists.
+
+The first attempt stopped at the recording redirects: DuckDB streams an `ORDER BY` result in sorted runs, not as one sorted list, when `preserve_insertion_order` is off. The redirect writer refused the disorder, and the builder now sorts redirects itself. The documents, written by `COPY … ORDER BY`, were in order.
+
+### Size
+
+| Entity type | Documents | Store (docs + index + dictionary) | Bytes per document | Redirects |
+|---|---|---|---|---|
+| release | 5,986,825 | 7.12 GB | 1,166 | 193,589 |
+| recording | 41,250,494 | 2.91 GB | 47 | 5,161,234 |
+| url | 23,866,105 | 1.47 GB | 37 | 39,370 |
+| release-group | 4,689,479 | 0.33 GB | 45 | 236,147 |
+| artist | 3,061,239 | 0.28 GB | 68 | 91,691 |
+| work | 2,923,296 | 0.23 GB | 54 | 160,924 |
+| label | 358,241 | 0.03 GB | 53 | 9,278 |
+| event | 131,358 | 0.02 GB | 108 | 917 |
+| area | 120,175 | 0.01 GB | 36 | 191 |
+| place | 85,285 | 0.01 GB | 84 | 1,534 |
+| series | 38,878 | < 0.01 GB | 43 | 233 |
+| genre | 2,228 | < 0.01 GB | 51 | 0 |
+| instrument | 1,064 | < 0.01 GB | 201 | 25 |
+| **Total, with redirects and manifest** | 82.5 million | **12.59 GB** | | 5.9 million |
+
+Bytes per document are the compressed `.docs` file divided by the count. Documents without `inc=` data are small; M2 adds what the `inc=` values need.
+
+### Lookups on the real snapshot
+
+`reprise-spike bench flat` (the spike's last use before its removal), random MBIDs read from each store's index: read, decompress, parse the JSON. "Cold" runs follow `echo 3 > /proc/sys/vm/drop_caches`.
+
+| Store | Cold, 1 thread (10,000) | Warm, 1 thread (100,000) | Warm, 8 threads (100,000) |
+|---|---|---|---|
+| release | p50 0.09 ms, p99 12.7 ms, 827/s | p50 75 µs, p99 0.42 ms, 10,531/s | 56,301/s, p99 0.66 ms |
+| recording | p50 13 µs, p99 11.6 ms, 2,322/s | p50 2.9 µs, p99 25 µs, 193,302/s | 1,164,191/s, p99 33 µs |
+| url | p50 7 µs, p99 8.2 ms, 4,512/s | p50 2.0 µs, p99 19 µs, 312,043/s | 1,917,831/s, p99 25 µs |
+| artist | p50 4.9 µs, p99 35 µs, 16,693/s | p50 4.2 µs, p99 15 µs, 212,627/s | 1,176,015/s, p99 21 µs |
+
+The process's **anonymous memory stays between 1.5 and 7.8 MB with one thread and reaches 27 MB with eight** (releases, the largest documents). Everything else it touches is memory-mapped file pages (`RssFile`, up to 4.3 GB here), which belong to the page cache: shared, and dropped by the kernel when memory is short. The README's 2 GB target holds for lookups with a wide margin; the server's own memory (HTTP, `inc=` handling) is measured in M2.
 
 ## Not in M1
 
