@@ -34,8 +34,8 @@
 - `reprise-server` and the snapshot swap (M2, M3).
 - Scheduling the build twice a week (M3).
 
-## Questions for review
+## Choices made in review
 
-- **DuckDB from Rust**: the `duckdb` crate with its bundled C++ engine (one self-contained binary, slower CI builds), or the `duckdb` CLI driven by the builder (fast builds, one more thing to install). Lean: the crate.
-- **S3 client**: `object_store` (Apache Arrow project, small API, also reads local directories, so tests need no S3 server) or the official AWS SDK (larger). Lean: `object_store`.
-- **The real run is paid**: one temporary instance (about €1) and a bucket (cents a month). It needs the product owner's approval when M1 gets there.
+- **DuckDB through the `duckdb` crate**, with its bundled engine: one self-contained builder binary, at the cost of slower CI builds.
+- **Uploads through the `object_store` crate**: S3 API in production, a local directory in tests.
+- **The real run is paid** (one temporary instance, about €1, and a bucket): it waits for the product owner's approval.
