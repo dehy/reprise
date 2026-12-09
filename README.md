@@ -18,7 +18,7 @@ Most API users only **read**. Reading needs neither a relational database that a
 2. **stores** it in object storage;
 3. **serves** `/ws/2` from that snapshot with a single small Rust binary.
 
-Targets (hypotheses until [M0](docs/roadmap/m0-spike.md) measures them): **under 60 GB of disk and 2 GB of RAM** for the server, single-digit millisecond lookups.
+Targets: **under 60 GB of disk and 2 GB of RAM** for the server, single-digit millisecond lookups. [M0](docs/roadmap/m0-spike.md#results) measured part of a snapshot on a real dump: about 25–40 GB of disk expected in all, lookups well under 5 ms; server RAM is still to be measured (M1).
 
 ## What it covers
 

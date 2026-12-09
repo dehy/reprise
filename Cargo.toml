@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/dehy/reprise"
+
+[workspace.dependencies]
+anyhow = "1.0.105"
+rand = "0.10.4"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+tantivy = "0.27.0"
+zstd = { version = "0.14.5", features = ["zdict_builder"] }
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

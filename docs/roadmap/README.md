@@ -4,7 +4,7 @@ One milestone at a time, in order. A milestone gets its own file here, with scop
 
 | # | Milestone | Outcome | Status |
 |---|---|---|---|
-| M0 | [Foundations and spike](m0-spike.md) | Cargo workspace and CI. Measured answers: snapshot size, store, build engine, build time | Next |
+| M0 | [Foundations and spike](m0-spike.md) | Cargo workspace and CI. Measured answers: snapshot size, store, build engine, build time | In review |
 | M1 | Snapshot builder | `reprise-build` turns a real dump into a verified snapshot and uploads it | |
 | M2 | Lookups, JSON | Every entity by MBID with every `inc=`, `genre/all`, redirects, errors | |
 | M3 | First deployment | Container image, server pulls and swaps snapshots, builder runs twice a week, public test instance on Scaleway | |

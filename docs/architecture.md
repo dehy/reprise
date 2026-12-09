@@ -28,15 +28,15 @@ Inputs, as published on 2026-12-05:
 | `mbdump-event-art-archive.tar.bz2` | 635 KB | The `event-art-archive` block of events |
 | `mbdump-edit.tar.bz2`, `mbdump-editor`, `mbdump-stats`, `mbdump-cdstubs`… | 16+ GB | **Not needed** (CD stubs: see [open questions](open-questions.md)) |
 
-Hypothesis to check in [M0](roadmap/m0-spike.md): the snapshot (documents + browse indexes + search index) fits in **under 60 GB**, and the server answers from it with **under 2 GB of RAM** (page cache excluded).
+Target: the snapshot (documents + browse indexes + search index) fits in **under 60 GB**, and the server answers from it with **under 2 GB of RAM** (page cache excluded). [M0](roadmap/m0-spike.md#results) built the largest parts on the 2026-12-05 dump and estimates 25–40 GB in all; the server's RAM is measured in M1.
 
 ## `reprise-build`
 
 Runs on a temporary machine, twice a week, after each dump is published.
 
 1. **Fetch and verify** the dump files listed above against `SHA256SUMS` and its signature.
-2. **Load** the PostgreSQL `COPY` files (tab-separated) of the tables the API uses into a local, embedded analytical engine that spills to disk (DuckDB is the candidate; M0 decides).
-3. **Join** them into the shapes the API reads (below).
+2. **Load** the PostgreSQL `COPY` files (tab-separated) of the tables the API uses into **DuckDB**, embedded and spilling to disk. Aggregations over the largest tables run in chunks of entity ids ([M0](roadmap/m0-spike.md#build)).
+3. **Join** them into the shapes the API reads (below), and write them in MBID order.
 4. **Write** the snapshot to a local directory, then a `manifest.json` (dump date, schema version, file list with SHA-256, entity counts).
 5. **Upload** the directory to object storage under `snapshots/<dump-id>/`, the manifest last. A snapshot without a manifest is incomplete and ignored.
 
@@ -55,7 +55,7 @@ A directory, immutable, named by dump id (`20261205-002220`):
 | **Search index** | One full-text index per searchable entity type, with the same field names as MusicBrainz search | Search |
 | **Manifest** | Dump id, schema version, checksums, counts | Server start, health |
 
-Candidate storage, to be confirmed by M0: **SQLite** (read-only, memory-mapped, `WITHOUT ROWID` tables keyed by the 16-byte MBID) for documents, redirects, browse indexes and secondary keys; **Tantivy** for search. Both are single-directory, need no server, and are proven at this size. A custom file format is only worth it if M0 shows SQLite is too big or too slow.
+Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. The key-value store for documents, redirects, browse indexes and secondary keys is chosen in M1: SQLite as tested in M0 doubled the size of release documents, so a SQLite rowid table with large pages is compared with a minimal immutable format (compressed documents in one file, a sorted MBID → offset index). See [open questions](open-questions.md).
 
 What stays out of documents: anything unbounded. An artist does not embed its releases (some have tens of thousands): `inc=releases` on a lookup and browse requests read the browse indexes instead, with MusicBrainz's own limits (25 linked entities on a lookup).
 
