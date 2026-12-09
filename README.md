@@ -35,7 +35,7 @@ Details: [API compatibility](docs/compatibility.md).
 
 ## Documentation
 
-Start with [docs/README.md](docs/README.md).
+Start with [docs/README.md](docs/README.md), or read it on the site: [dehy.github.io/reprise](https://dehy.github.io/reprise/).
 
 ## Contributing
 

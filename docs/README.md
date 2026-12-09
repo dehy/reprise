@@ -2,6 +2,8 @@
 
 Reprise serves the MusicBrainz web service (`/ws/2`, read-only) from a compact snapshot built from the MusicBrainz data dumps. See the root [README](../README.md) for the why.
 
+These files are also published as the project site, [dehy.github.io/reprise](https://dehy.github.io/reprise/).
+
 ## Start here
 
 | Document | Contents |
@@ -28,4 +30,5 @@ Reprise serves the MusicBrainz web service (`/ws/2`, read-only) from a compact s
 | Binaries | `reprise-build` (dump → snapshot), `reprise-server` (snapshot → HTTP) |
 | Crates | `reprise-*` under `crates/` |
 | Container image | `ghcr.io/dehy/reprise` |
+| Site | `dehy.github.io/reprise`, built from `docs/` by `site/` |
 | License | AGPL-3.0-or-later |
