@@ -28,7 +28,7 @@ Inputs, as published on 2026-12-05:
 | `mbdump-event-art-archive.tar.bz2` | 635 KB | The `event-art-archive` block of events |
 | `mbdump-edit.tar.bz2`, `mbdump-editor`, `mbdump-stats`, `mbdump-cdstubs`… | 16+ GB | **Not needed** (CD stubs: see [open questions](open-questions.md)) |
 
-Hypothesis to check in [M0](roadmap/m0-spike.md): the snapshot (documents + browse indexes + search index) fits in **under 60 GB**, and the server answers from it with **under 2 GB of RAM** (page cache excluded).
+Target: the snapshot (documents + browse indexes + search index) fits in **under 60 GB**, and the server answers from it with **under 2 GB of RAM** (page cache excluded). [M0](roadmap/m0-spike.md#results) built the largest parts on the 2026-12-05 dump and estimates 25–40 GB in all; the server's RAM is measured in M1.
 
 ## `reprise-build`
 

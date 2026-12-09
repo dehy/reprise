@@ -16,8 +16,8 @@ The whole design rests on one bet: a read-only snapshot of a MusicBrainz dump is
 
 - [ ] `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` run in CI on every push and pull request.
 - [x] A results section below, with the dump id, the machine, and every figure above.
-- [ ] Decisions recorded in [decisions.md](../decisions.md): build engine, document store, document encoding, whether summaries of linked entities are embedded or read at request time.
-- [ ] The size and RAM targets in the README are confirmed or corrected.
+- [x] Decisions recorded in [decisions.md](../decisions.md): build engine, document store, document encoding, whether summaries of linked entities are embedded or read at request time.
+- [x] The size and RAM targets in the README are confirmed or corrected. Size: confirmed as an estimate (25–40 GB). RAM: not measurable from the spike, moved to M1.
 - [x] The builder machine shape for M1 is known (RAM, disk, expected duration).
 
 ## Hypotheses to confirm or refute
@@ -88,9 +88,9 @@ Two flaws of the spike's benchmark, to fix in M1: it samples ids by scanning the
 
 Process RSS 280 MB.
 
-### Proposed decisions
+### Decisions
 
-To be confirmed before they go into [decisions.md](../decisions.md):
+Decisions 1, 2, 3 and 5 are recorded in [decisions.md](../decisions.md). Decision 4 stays an [open question](../open-questions.md) for M1; 6 is an input to M1.
 
 1. **Build engine: DuckDB**, with large aggregations chunked by entity id. It loads the dump in a minute and needs no server. PostgreSQL was not needed.
 2. **Document encoding: zstd with a trained dictionary per entity type.** Documents are JSON shaped like the API's JSON output, so JSON lookups need no conversion; XML is generated from the parsed document.
