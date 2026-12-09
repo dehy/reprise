@@ -2,7 +2,7 @@
 
 How Reprise answers a lookup in a tenth of a millisecond: the work is done once, when the snapshot is built, and a request only reads what was prepared for it.
 
-> **Status.** The document store below is implemented (`crates/snapshot`) and measured on a real dump. Adopting it over SQLite is the store decision of [M1](roadmap/m1-builder.md#store-experiment-results), proposed and pending review. Redirects, browse indexes, secondary keys and search are planned and described at the end.
+> **Status.** The document store below is implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Redirects, browse indexes, secondary keys and search are planned and described at the end.
 
 ## The idea: answer from prepared documents
 

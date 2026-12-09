@@ -19,7 +19,7 @@
 
 ## Acceptance criteria
 
-- [ ] Store experiment results in this file (dump id, machine, every figure above) and the store decision in [decisions.md](../decisions.md).
+- [x] Store experiment results in this file (dump id, machine, every figure above) and the store decision in [decisions.md](../decisions.md).
 - [ ] CI builds a snapshot from the fixtures and checks every fixture entity, every redirect and the manifest.
 - [ ] Building twice from the same dump gives byte-identical files.
 - [ ] A snapshot with a missing manifest, a wrong checksum or an unknown major version is refused, each covered by a test.
@@ -78,9 +78,9 @@ The minimal format's process holds **8 MB of anonymous memory with 1 thread and 
 
 These lookups were measured before the reader allocated each document's exact size (it reserved the 256 MB maximum each time); both stores' benchmark paths had that overhead.
 
-### Proposed decision
+### Decision
 
-**The minimal format**, as implemented in `crates/snapshot`: smaller, ten times faster at the median on cold reads, seven times the throughput on first reads, faster warm, and a few hundred lines with no dependency beyond `zstd` and `memmap2`. SQLite's advantage, inspecting a store with standard tools, can come from a small `reprise-snapshot` dump command if ever needed.
+**The minimal format**, recorded in [decisions.md](../decisions.md),, as implemented in `crates/snapshot`: smaller, ten times faster at the median on cold reads, seven times the throughput on first reads, faster warm, and a few hundred lines with no dependency beyond `zstd` and `memmap2`. SQLite's advantage, inspecting a store with standard tools, can come from a small `reprise-snapshot` dump command if ever needed.
 
 ## Not in M1
 

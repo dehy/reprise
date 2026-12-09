@@ -55,6 +55,6 @@ A directory, immutable, named by dump id (`20261205-002220`):
 | **Search index** | One full-text index per searchable entity type, with the same field names as MusicBrainz search | Search |
 | **Manifest** | Dump id, schema version, checksums, counts | Server start, health |
 
-Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. The key-value store for documents, redirects, browse indexes and secondary keys is chosen in M1: SQLite as tested in M0 doubled the size of release documents, so a SQLite rowid table with large pages is compared with a minimal immutable format (compressed documents in one file, a sorted MBID → offset index). See [open questions](open-questions.md).
+Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. Documents, redirects, browse indexes and secondary keys use a minimal immutable format of sorted, memory-mapped files, chosen over SQLite in [M1](roadmap/m1-builder.md#store-experiment-results).
 
-The minimal format, its files and why each choice makes lookups fast: [Snapshot format](snapshot-format.md).
+Its files and why each choice makes lookups fast: [Snapshot format](snapshot-format.md).
