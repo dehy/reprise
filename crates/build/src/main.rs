@@ -3,6 +3,7 @@
 //! `reprise-build`: MusicBrainz dump → Reprise snapshot.
 
 mod dump;
+mod upload;
 
 use std::path::PathBuf;
 
@@ -27,6 +28,15 @@ enum Command {
         #[arg(long)]
         dir: PathBuf,
     },
+    /// Publish a finished snapshot to <to>/<dump-id>/, the manifest last.
+    Upload {
+        /// The snapshot directory.
+        #[arg(long)]
+        dir: PathBuf,
+        /// s3://bucket/prefix (credentials from AWS_* variables) or file:///dir.
+        #[arg(long)]
+        to: String,
+    },
 }
 
 #[tokio::main]
@@ -40,6 +50,9 @@ async fn main() -> Result<()> {
             };
             let dir = dump::fetch(&client, &id, &dir).await?;
             println!("dump {id} verified in {}", dir.display());
+        }
+        Command::Upload { dir, to } => {
+            println!("published {}", upload::upload(&dir, &to).await?);
         }
     }
     Ok(())

@@ -10,10 +10,12 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+object_store.workspace = true
 clap.workspace = true
 reprise-snapshot.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

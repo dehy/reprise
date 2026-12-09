@@ -25,7 +25,7 @@ It solves sharing one writable file system between several machines. We have not
 
 ### Can a deployment skip object storage?
 
-Yes. The builder writes to a destination given as a URL, and a local directory (`file:///data/snapshots`) works as well as a bucket (`s3://<bucket>`): the same code handles both. A one-machine install builds into a directory and serves from it, at the price of about 110 GB of free disk during a build (dump, DuckDB files and the new snapshot) and a build competing with the server for CPU and memory.
+Yes. The builder writes to a destination given as a URL, and a local directory (`file:///data/snapshots`) works as well as a bucket (`s3://<bucket>/snapshots`): the same code handles both. A one-machine install builds into a directory and serves from it, at the price of about 110 GB of free disk during a build (dump, DuckDB files and the new snapshot) and a build competing with the server for CPU and memory.
 
 The reference deployment keeps the bucket, for about €1 a month: the builder can be destroyed as soon as it has uploaded, a failed build never touches the snapshot servers are using, several servers pull the same snapshot, and others can run a mirror without building.
 

@@ -13,7 +13,7 @@
    2. **Load** the needed tables into DuckDB, streaming them out of the archives.
    3. **Build documents** for every entity type a lookup can return: area, artist, event, genre, instrument, label, place, recording, release, release-group, series, work, url. M1 covers each entity's own fields (what a lookup without `inc=` returns) plus what M0 built for releases (media, tracks, artist credits, labels). Aggregations over large tables run in chunks; documents are written in MBID order.
    4. **Build redirects**: merged MBID → current MBID, for every entity type.
-   5. **Write the manifest**, then **upload** the snapshot to `snapshots/<dump-id>/` at a destination URL (`s3://…` or `file:///…`), manifest last.
+   5. **Write the manifest**, then **upload** the snapshot to `<destination>/<dump-id>/`, where the destination is a URL (`s3://<bucket>/snapshots` or `file:///<dir>`), manifest last.
 4. **Fixtures**: hand-made excerpts of the needed tables in `tests/fixtures/`, enough for CI to build a tiny snapshot and read every document back.
 5. **Remove `crates/spike`** once the experiment and the builder replace it.
 
