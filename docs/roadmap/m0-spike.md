@@ -14,7 +14,7 @@ The whole design rests on one bet: a read-only snapshot of a MusicBrainz dump is
 
 ## Acceptance criteria
 
-- [ ] `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` run in CI on every push and pull request.
+- [x] `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` run in CI on every push and pull request.
 - [x] A results section below, with the dump id, the machine, and every figure above.
 - [x] Decisions recorded in [decisions.md](../decisions.md): build engine, document store, document encoding, whether summaries of linked entities are embedded or read at request time.
 - [x] The size and RAM targets in the README are confirmed or corrected. Size: confirmed as an estimate (25–40 GB). RAM: not measurable from the spike, moved to M1.
