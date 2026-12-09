@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result};
+use crate::{Error, Result, io};
 
 /// Format version this code writes. A reader accepts any minor version of
 /// its own major version.
@@ -38,13 +38,6 @@ pub struct FileEntry {
     pub size: u64,
     /// Lowercase hex.
     pub sha256: String,
-}
-
-fn io<T>(path: &Path, r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|source| Error::Io {
-        path: path.to_owned(),
-        source,
-    })
 }
 
 fn corrupt(path: &Path, reason: &'static str) -> Error {

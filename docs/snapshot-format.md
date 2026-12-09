@@ -2,7 +2,7 @@
 
 How Reprise answers a lookup in a tenth of a millisecond: the work is done once, when the snapshot is built, and a request only reads what was prepared for it.
 
-> **Status.** The document store and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Redirects, browse indexes, secondary keys and search are planned and described at the end.
+> **Status.** The document store, redirects and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Browse indexes, secondary keys and search are planned and described at the end.
 
 ## The idea: answer from prepared documents
 
@@ -63,6 +63,12 @@ document i = docs[end(i-1) … end(i)]                  (example values)
 - The reader refuses an index whose size is not a whole number of records, or whose last record does not end where the documents end.
 - The same documents give byte-identical files, so a snapshot can be checked by its checksums.
 
+## Redirects
+
+When MusicBrainz merges two entities, the MBID of the one that disappears keeps working: it redirects to the one that stays. `release.redirects` holds one 32-byte record per merged MBID, sorted by it: the old MBID, then the current one.
+
+The server (from M2) will search the documents first and, on a miss, the redirects, with the same binary search, then read the current entity's document. MusicBrainz points every redirect at the entity that survived, so there is never a chain to follow.
+
 ## Manifest
 
 `manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
@@ -113,7 +119,6 @@ The same principles (built once, sorted, memory-mapped, immutable) apply to the 
 
 | Part | Shape | Milestone |
 |---|---|---|
-| **Redirects** | Sorted array of (merged MBID, current MBID) | M1 |
 | **Browse indexes** | Sorted (linked entity, sort key) → MBID, so a page of results is a range read | M5 |
 | **Secondary keys** | Sorted disc ID, ISRC, ISWC and URL → MBIDs | M5 |
 | **Search** | One Tantivy full-text index per entity type, with MusicBrainz's field names | M6 |

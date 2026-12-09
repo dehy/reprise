@@ -3,9 +3,10 @@
 //! The snapshot format shared by `reprise-build` and `reprise-server`.
 
 pub mod manifest;
+pub mod redirects;
 pub mod store;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// An MBID in its 16-byte binary form. Byte order sorts like the text form.
 pub type Mbid = [u8; 16];
@@ -30,6 +31,21 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Attaches the file's path to an I/O error.
+pub(crate) fn io<T>(path: &Path, r: std::io::Result<T>) -> Result<T> {
+    r.map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+/// Index of the `N`-byte record whose first 16 bytes are `key`, in records
+/// sorted by those bytes.
+pub(crate) fn search<const N: usize>(records: &[u8], key: &Mbid) -> Option<usize> {
+    let (records, _) = records.as_chunks::<N>();
+    records.binary_search_by(|r| r[..16].cmp(key)).ok()
+}
 
 /// Parses the 36-character text form of an MBID.
 pub fn parse_mbid(text: &str) -> Result<Mbid> {

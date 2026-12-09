@@ -22,7 +22,7 @@ use memmap2::Mmap;
 use zstd::bulk::{Compressor, Decompressor};
 use zstd::dict::DecoderDictionary;
 
-use crate::{Error, Mbid, Result};
+use crate::{Error, Mbid, Result, io};
 
 const RECORD: usize = 24;
 
@@ -31,13 +31,6 @@ const MAX_DOC: usize = 256 << 20;
 
 fn path(dir: &Path, name: &str, ext: &str) -> PathBuf {
     dir.join(format!("{name}.{ext}"))
-}
-
-fn io<T>(path: &Path, r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|source| Error::Io {
-        path: path.to_owned(),
-        source,
-    })
 }
 
 /// Trains a zstd dictionary on sample documents.
@@ -186,16 +179,7 @@ impl Store {
     }
 
     fn find(&self, id: &Mbid) -> Option<usize> {
-        let (mut lo, mut hi) = (0, self.len());
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            match self.idx[mid * RECORD..mid * RECORD + 16].cmp(id) {
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Equal => return Some(mid),
-            }
-        }
-        None
+        crate::search::<RECORD>(&self.idx, id)
     }
 
     /// A reader for one thread: it owns a decompression context.
