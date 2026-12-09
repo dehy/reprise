@@ -32,12 +32,12 @@ Target: the snapshot (documents + browse indexes + search index) fits in **under
 
 ## `reprise-build`
 
-Runs on a temporary machine, twice a week, after each dump is published.
+Runs on a temporary machine, twice a week, after each dump is published. It needs `tar`, `bzip2` (or the faster `lbzip2`) and `gpgv` on the machine; DuckDB is built in.
 
 1. **Fetch and verify** the dump files listed above (`reprise-build fetch --dump latest --dir <dir>`, into `<dir>/<dump-id>/`; an interrupted fetch resumes). `gpgv` checks `SHA256SUMS.asc` against the MusicBrainz dump signing key committed in `crates/build/keys/` (fingerprint `D5E6 3B4B DCCE 1956 4294 8684 B8FC 2375 C777 580F`), then every archive is checked against `SHA256SUMS`. Nothing is loaded from a dump that fails either check.
-2. **Load** the PostgreSQL `COPY` files (tab-separated) of the tables the API uses into **DuckDB**, embedded and spilling to disk. Aggregations over the largest tables run in chunks of entity ids ([M0](roadmap/m0-spike.md#build)).
-3. **Join** them into the shapes the API reads (below), and write them in MBID order.
-4. **Write** the snapshot to a local directory, then a [`manifest.json`](snapshot-format.md#manifest) (dump id, format version, file list with size and SHA-256, entity counts).
+2. **Load** (`reprise-build build --dump <dir>/<dump-id> --work <dir> --out <snapshot>`). `tar` unpacks only the 67 tables the documents use, with `lbzip2` when it is installed. The builder checks the dump's `SCHEMA_SEQUENCE` and each file's column count against its own column list (`crates/build/src/tables.rs`), then loads the PostgreSQL `COPY` files into **DuckDB**, embedded and spilling to disk, decoding PostgreSQL's backslash escapes. The unpacked files are deleted once loaded.
+3. **Join** them into the documents described in [compatibility](compatibility.md#documents), one query per entity type (`crates/build/sql/`). Each entity is built in 16 chunks by the first hex digit of the MBID, each chunk sorted: written one after the other, the chunks are in MBID order without a merge. Then the redirects of each entity type.
+4. **Write** the snapshot to a local directory, then a [`manifest.json`](snapshot-format.md#manifest) (dump id, format version, file list with size and SHA-256, entity counts). The output directory must be empty: the manifest lists every file in it.
 5. **Upload** the directory to `<destination>/<dump-id>/`, the manifest last (`reprise-build upload --dir <snapshot> --to <destination>`). A snapshot without a manifest is incomplete and ignored; a dump already published is refused. The destination is a URL: `s3://<bucket>/snapshots` for object storage (credentials from the `AWS_*` environment variables, `AWS_ENDPOINT` for a provider other than AWS), or `file:///<dir>` to skip object storage entirely when the builder and the server share a machine or a disk.
 
 The builder is deterministic: the same dump gives the same snapshot.

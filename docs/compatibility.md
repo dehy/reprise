@@ -61,6 +61,8 @@ Derived values, to be checked against the oracle in M2:
 
 - A release's `date` and `country` come from its first release event, ordered by date then by country name. A release event without a known country has `"area": null`.
 - `quality` is `low`, `normal` or `high`; MusicBrainz's "unset" prints as `normal`.
+- A work's `language` is its only language, `mul` when it has several, `null` when none. An event's `time` prints as `HH:MM`.
+- An area's and a label's `sort-name` repeat the name: MusicBrainz stores no sort name for them.
 - A recording's `first-release-date` is the earliest date among the release events of the releases it appears on; the dumps do not ship it.
 - `cover-art-archive.darkened` is set when the release's cover art was hidden by an admin.
 - Lists inside a document (`ipis`, `isnis`, `iswcs`, `languages`, `attributes`, `release-events`, `secondary-types`) have a fixed order, so the same dump always gives the same bytes. Whether MusicBrainz uses the same order is checked in M2.

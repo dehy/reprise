@@ -49,6 +49,7 @@ document i = docs[end(i-1) … end(i)]                  (example values)
 |---|---|
 | **Documents shaped like the API's JSON** | A JSON lookup needs no conversion, and XML is written from the same parsed document. |
 | **Linked entities embedded** | One read per lookup, instead of one per artist, recording or label. The repetition this creates is what the dictionary removes. |
+| **No MBID inside the document** | The index already holds it: the server adds `"id"` when it answers. 36 bytes of text a dictionary cannot compress, saved on every document. |
 | **MBIDs as 16 bytes, sorted** | Half the size of the text form, and the byte order equals the text order, so sorting is the same everywhere: in the builder (DuckDB sorts the text), in the files, in the search. |
 | **A sorted array, not a tree** | Binary search over fixed-size records needs no pages, no pointers, no balancing. The index of all releases is 144 MB. |
 | **End offsets only** | A document starts where the previous one ends: no length field and no extra record for the end of the file. |

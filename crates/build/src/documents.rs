@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! From loaded tables to a finished snapshot: documents, redirects, manifest.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+
+use anyhow::{Context, Result, bail, ensure};
+use reprise_snapshot::manifest::Manifest;
+use reprise_snapshot::parse_mbid;
+use reprise_snapshot::redirects::RedirectWriter;
+use reprise_snapshot::store::{StoreWriter, train_dictionary};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+const PRELUDE: &str = include_str!("../sql/prelude.sql");
+
+/// Every entity type, with its query. Each query selects `id` and `doc` from
+/// `c`, the chunk of the entity's table being built.
+pub const ENTITIES: [(&str, &str); 13] = [
+    ("area", include_str!("../sql/area.sql")),
+    ("artist", include_str!("../sql/artist.sql")),
+    ("event", include_str!("../sql/event.sql")),
+    ("genre", include_str!("../sql/genre.sql")),
+    ("instrument", include_str!("../sql/instrument.sql")),
+    ("label", include_str!("../sql/label.sql")),
+    ("place", include_str!("../sql/place.sql")),
+    ("recording", include_str!("../sql/recording.sql")),
+    ("release", include_str!("../sql/release.sql")),
+    ("release-group", include_str!("../sql/release-group.sql")),
+    ("series", include_str!("../sql/series.sql")),
+    ("url", include_str!("../sql/url.sql")),
+    ("work", include_str!("../sql/work.sql")),
+];
+
+/// The dictionary is trained on the first documents of the first chunk.
+const DICT_SAMPLES: usize = 100_000;
+const MIN_SAMPLES: usize = 1_000;
+const DICT_SIZE: usize = 112 * 1024;
+const LEVEL: i32 = 3;
+
+#[derive(Deserialize)]
+struct Line<'a> {
+    id: &'a str,
+    #[serde(borrow)]
+    doc: &'a RawValue,
+}
+
+/// Builds the snapshot of dump `id` into `out`, which must be empty, from the
+/// tables in `db`, using `work` for intermediate files.
+pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Result<()> {
+    std::fs::create_dir_all(work)?;
+    std::fs::create_dir_all(out)?;
+    // The manifest lists every file in `out`: leftovers would be published.
+    ensure!(
+        std::fs::read_dir(out)?.next().is_none(),
+        "{} is not empty",
+        out.display()
+    );
+    db.execute_batch(PRELUDE).context("prelude")?;
+    let mut counts = BTreeMap::new();
+    for (entity, query) in ENTITIES {
+        eprintln!("building {entity}");
+        counts.insert(entity.to_owned(), documents(db, entity, query, work, out)?);
+        counts.insert(format!("{entity}.redirects"), redirects(db, entity, out)?);
+    }
+    Manifest::write(out, id, counts)?;
+    Ok(())
+}
+
+fn table(entity: &str) -> String {
+    entity.replace('-', "_")
+}
+
+/// Builds the entity's store in 16 chunks by the first hex digit of the MBID,
+/// each sorted, so they follow each other in MBID order. One chunk is on disk
+/// at a time; the dictionary is trained on the first, a random sixteenth.
+fn documents(
+    db: &duckdb::Connection,
+    entity: &str,
+    query: &str,
+    work: &Path,
+    out: &Path,
+) -> Result<u64> {
+    let mut writer: Option<StoreWriter> = None;
+    for k in "0123456789abcdef".chars() {
+        let path = work.join(format!("{entity}-{k}.ndjson"));
+        let file = path.to_string_lossy().replace('\'', "''");
+        db.execute_batch(&format!(
+            "COPY (WITH c AS (SELECT * FROM {t} WHERE starts_with(gid::VARCHAR, '{k}'))\n{query}\nORDER BY id)\n\
+             TO '{file}' (FORMAT json);",
+            t = table(entity)
+        ))
+        .with_context(|| format!("{entity} documents, chunk {k}"))?;
+        let w = match &mut writer {
+            Some(w) => w,
+            None => writer.insert(StoreWriter::create(
+                out,
+                entity,
+                &dictionary(&path)?,
+                LEVEL,
+            )?),
+        };
+        for line in BufReader::with_capacity(1 << 20, File::open(&path)?).lines() {
+            let line = line?;
+            let doc: Line = serde_json::from_str(&line)?;
+            w.add(parse_mbid(doc.id)?, doc.doc.get().as_bytes())?;
+        }
+        std::fs::remove_file(&path)?;
+    }
+    match writer {
+        Some(w) => Ok(w.finish()?.documents),
+        None => bail!("{entity}: no chunk written"),
+    }
+}
+
+fn dictionary(chunk: &Path) -> Result<Vec<u8>> {
+    let mut samples = Vec::new();
+    for line in BufReader::with_capacity(1 << 20, File::open(chunk)?)
+        .lines()
+        .take(DICT_SAMPLES)
+    {
+        let line = line?;
+        samples.push(
+            serde_json::from_str::<Line>(&line)?
+                .doc
+                .get()
+                .as_bytes()
+                .to_vec(),
+        );
+    }
+    // zstd cannot train on a handful of documents; so few compress fine without.
+    if samples.len() < MIN_SAMPLES {
+        return Ok(Vec::new());
+    }
+    Ok(train_dictionary(&samples, DICT_SIZE)?)
+}
+
+/// Writes merged MBID → current MBID for the entity; returns their number.
+fn redirects(db: &duckdb::Connection, entity: &str, out: &Path) -> Result<u64> {
+    let mut writer = RedirectWriter::create(out, entity)?;
+    let t = table(entity);
+    // Genres have no redirect table: nothing to write.
+    if entity != "genre" {
+        let mut stmt = db.prepare(&format!(
+            "SELECT r.gid::VARCHAR, e.gid::VARCHAR FROM {t}_gid_redirect r JOIN {t} e ON e.id = r.new_id ORDER BY r.gid"
+        ))?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let (from, to): (String, String) = (row.get(0)?, row.get(1)?);
+            writer.add(parse_mbid(&from)?, parse_mbid(&to)?)?;
+        }
+    }
+    Ok(writer.finish()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tables;
+    use reprise_snapshot::redirects::Redirects;
+    use reprise_snapshot::store::Store;
+    use serde_json::{Value, json};
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    const ID: &str = "20261205-002220";
+
+    fn fixtures() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+    }
+
+    /// Packs the fixture tables into archives laid out like a real dump.
+    fn pack(dump: &Path) {
+        std::fs::create_dir_all(dump).unwrap();
+        for archive in ["core", "derived", "caa"] {
+            let mut members: Vec<String> = tables::tables()
+                .iter()
+                .filter(|t| t.archive == archive)
+                .map(|t| format!("mbdump/{}", t.file))
+                .collect();
+            if archive == "core" {
+                members.push("SCHEMA_SEQUENCE".into());
+            }
+            let ok = Command::new("tar")
+                .arg("-cjf")
+                .arg(dump.join(tables::archive_file(archive)))
+                .arg("-C")
+                .arg(fixtures())
+                .args(&members)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "tar {archive}");
+        }
+    }
+
+    fn run(dump: &Path, root: &Path) -> PathBuf {
+        let (work, out) = (root.join("work"), root.join("out"));
+        tables::extract(dump, &work).unwrap();
+        let db = tables::open(&work, "1GB").unwrap();
+        tables::load(&db, &work).unwrap();
+        build(&db, ID, &work, &out).unwrap();
+        out
+    }
+
+    fn doc(out: &Path, entity: &str, id: &str) -> Value {
+        let store = Store::open(out, entity).unwrap();
+        let bytes = store
+            .reader()
+            .unwrap()
+            .get(&parse_mbid(id).unwrap())
+            .unwrap();
+        serde_json::from_slice(&bytes.unwrap_or_else(|| panic!("{entity} {id}"))).unwrap()
+    }
+
+    #[test]
+    fn builds_the_fixture_dump_the_same_way_twice() {
+        let root = std::env::temp_dir().join(format!("reprise-build-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dump = root.join(ID);
+        pack(&dump);
+        let out = run(&dump, &root.join("a"));
+        let again = run(&dump, &root.join("b"));
+
+        let manifest = Manifest::open(&out).unwrap();
+        manifest.verify(&out).unwrap();
+        assert_eq!(manifest.counts["artist"], 2);
+        assert_eq!(manifest.counts["artist.redirects"], 1);
+        for f in &manifest.files {
+            let (a, b) = (out.join(&f.path), again.join(&f.path));
+            assert!(
+                std::fs::read(a).unwrap() == std::fs::read(b).unwrap(),
+                "{} differs",
+                f.path
+            );
+        }
+        assert_eq!(Manifest::open(&again).unwrap(), manifest);
+        let work = root.join("a/work");
+        let db = tables::open(&work, "1GB").unwrap();
+        let refused = build(&db, ID, &work, &out).unwrap_err();
+        assert!(refused.to_string().contains("not empty"), "{refused}");
+
+        let band = doc(&out, "artist", "0a000000-0000-4000-8000-000000000001");
+        assert_eq!(band["name"], "The Back\\Slash Band");
+        assert_eq!(band["country"], "FD");
+        assert_eq!(band["ipis"], json!(["00000000123"]));
+        assert_eq!(band["isnis"], json!([]));
+        assert_eq!(band["gender"], Value::Null);
+        assert_eq!(
+            band["life-span"],
+            json!({"begin": "1991", "end": null, "ended": false})
+        );
+        assert_eq!(band["area"]["iso-3166-1-codes"], json!(["FD"]));
+        assert_eq!(band["area"]["type"], Value::Null);
+        assert!(band["begin-area"].get("iso-3166-1-codes").is_none());
+
+        let release = doc(&out, "release", "7e000000-0000-4000-8000-000000000001");
+        assert_eq!(release["date"], "2019");
+        assert_eq!(release["country"], Value::Null);
+        assert_eq!(release["release-events"][1]["area"]["name"], "Freedonia");
+        assert_eq!(release["quality"], "normal");
+        assert_eq!(release["cover-art-archive"]["front"], true);
+        assert_eq!(release["release-group"]["secondary-types"], json!(["Live"]));
+        assert_eq!(release["label-info"][1]["label"], Value::Null);
+        let track = &release["media"][0]["tracks"][0];
+        assert_eq!(
+            track["recording"]["artist-credit"][0]["joinphrase"],
+            " feat. "
+        );
+
+        let song = doc(&out, "recording", "5e000000-0000-4000-8000-000000000001");
+        assert_eq!(song["first-release-date"], "2019");
+        let demo = doc(&out, "recording", "c5000000-0000-4000-8000-000000000002");
+        assert_eq!(demo["first-release-date"], Value::Null);
+
+        let place = doc(&out, "place", "b0000000-0000-4000-8000-000000000001");
+        assert_eq!(
+            place["coordinates"],
+            json!({"latitude": 51.53192, "longitude": -0.17835})
+        );
+        let event = doc(&out, "event", "e1000000-0000-4000-8000-000000000001");
+        assert_eq!(
+            (&event["time"], &event["setlist"]),
+            (&json!("20:00"), &json!(""))
+        );
+        let area = doc(&out, "area", "a2000000-0000-4000-8000-000000000002");
+        assert_eq!(area["iso-3166-2-codes"], json!(["FD-FV"]));
+        assert!(area.get("iso-3166-1-codes").is_none());
+        let work = doc(&out, "work", "3a000000-0000-4000-8000-000000000001");
+        assert_eq!(work["language"], "eng");
+        assert_eq!(
+            work["attributes"][1]["value-id"],
+            "3c000001-0000-4000-8000-000000000001"
+        );
+        assert!(work["attributes"][0].get("value-id").is_none());
+
+        let merged = Redirects::open(&out, "release").unwrap();
+        let to = merged.get(&parse_mbid("7f000000-0000-4000-8000-000000000009").unwrap());
+        assert_eq!(
+            to,
+            Some(parse_mbid("7e000000-0000-4000-8000-000000000001").unwrap())
+        );
+        for (entity, _) in ENTITIES {
+            assert_eq!(
+                Store::open(&out, entity).unwrap().len() as u64,
+                manifest.counts[entity],
+                "{entity}"
+            );
+        }
+    }
+}

@@ -12,6 +12,7 @@ repository = "https://github.com/dehy/reprise"
 [workspace.dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+duckdb = { version = "1.20001.0", features = ["bundled"] }
 memmap2 = "0.9.12"
 object_store = { version = "0.14.2", features = ["aws"] }
 rand = "0.10.4"
