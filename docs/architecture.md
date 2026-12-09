@@ -38,7 +38,7 @@ Runs on a temporary machine, twice a week, after each dump is published.
 2. **Load** the PostgreSQL `COPY` files (tab-separated) of the tables the API uses into **DuckDB**, embedded and spilling to disk. Aggregations over the largest tables run in chunks of entity ids ([M0](roadmap/m0-spike.md#build)).
 3. **Join** them into the shapes the API reads (below), and write them in MBID order.
 4. **Write** the snapshot to a local directory, then a [`manifest.json`](snapshot-format.md#manifest) (dump id, format version, file list with size and SHA-256, entity counts).
-5. **Upload** the directory to object storage under `snapshots/<dump-id>/`, the manifest last. A snapshot without a manifest is incomplete and ignored.
+5. **Upload** the directory to the destination under `snapshots/<dump-id>/`, the manifest last. A snapshot without a manifest is incomplete and ignored. The destination is a URL: `s3://<bucket>` for object storage, or `file:///<dir>` to skip object storage entirely when the builder and the server share a machine or a disk.
 
 The builder is deterministic: the same dump gives the same snapshot.
 

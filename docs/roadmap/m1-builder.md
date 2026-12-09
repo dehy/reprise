@@ -13,7 +13,7 @@
    2. **Load** the needed tables into DuckDB, streaming them out of the archives.
    3. **Build documents** for every entity type a lookup can return: area, artist, event, genre, instrument, label, place, recording, release, release-group, series, work, url. M1 covers each entity's own fields (what a lookup without `inc=` returns) plus what M0 built for releases (media, tracks, artist credits, labels). Aggregations over large tables run in chunks; documents are written in MBID order.
    4. **Build redirects**: merged MBID → current MBID, for every entity type.
-   5. **Write the manifest**, then **upload** the snapshot to `snapshots/<dump-id>/` through the S3 API, manifest last.
+   5. **Write the manifest**, then **upload** the snapshot to `snapshots/<dump-id>/` at a destination URL (`s3://…` or `file:///…`), manifest last.
 4. **Fixtures**: hand-made excerpts of the needed tables in `tests/fixtures/`, enough for CI to build a tiny snapshot and read every document back.
 5. **Remove `crates/spike`** once the experiment and the builder replace it.
 
@@ -91,7 +91,7 @@ These lookups were measured before the reader allocated each document's exact si
 ## Choices made in review
 
 - **DuckDB through the `duckdb` crate**, with its bundled engine: one self-contained builder binary, at the cost of slower CI builds.
-- **Uploads through the `object_store` crate**: S3 API in production, a local directory in tests.
+- **Uploads through the `object_store` crate**: S3 API in the reference deployment, a local directory in tests and for installs without object storage. Object storage is optional.
 - **The real run is paid** (one temporary instance, about €1, and a bucket): it waits for the product owner's approval.
 - **Signature check through `gpgv`** with the MusicBrainz dump signing key committed in the repository (fingerprint `D5E6 3B4B DCCE 1956 4294 8684 B8FC 2375 C777 580F`, the key the [MusicBrainz download docs](https://musicbrainz.readthedocs.io/en/latest/musicbrainz_database/download.html) name). `gpgv` is installed by default on Debian and Ubuntu; no cryptography crate.
 - **Our own list of tables and columns**, written in Reprise's SQL from the published dump format, checked against the dump's `SCHEMA_SEQUENCE`: the build stops on a schema it does not know. Nothing is fetched from `musicbrainz-server` at build time.
