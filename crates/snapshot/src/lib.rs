@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The snapshot format shared by `reprise-build` and `reprise-server`.
+
+pub mod store;
+
+use std::path::PathBuf;
+
+/// An MBID in its 16-byte binary form. Byte order sorts like the text form.
+pub type Mbid = [u8; 16];
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("not an MBID: {0}")]
+    BadMbid(String),
+    #[error("documents must be added in strictly increasing MBID order")]
+    Unsorted,
+    #[error("{path}: corrupt store: {reason}")]
+    Corrupt { path: PathBuf, reason: &'static str },
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Parses the 36-character text form of an MBID.
+pub fn parse_mbid(text: &str) -> Result<Mbid> {
+    let bad = || Error::BadMbid(text.to_owned());
+    let bytes = text.as_bytes();
+    if bytes.len() != 36 || [8, 13, 18, 23].iter().any(|&i| bytes[i] != b'-') {
+        return Err(bad());
+    }
+    let mut hex = bytes.iter().filter(|&&b| b != b'-');
+    let mut out = [0u8; 16];
+    for byte in &mut out {
+        let mut nibble = || {
+            hex.next()
+                .and_then(|&b| (b as char).to_digit(16))
+                .ok_or_else(bad)
+        };
+        *byte = (nibble()? << 4 | nibble()?) as u8;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_mbid;
+
+    #[test]
+    fn parses_an_mbid() {
+        let id = parse_mbid("89ad4ac3-39f7-470e-963a-56509c546377").unwrap();
+        assert_eq!(id[0], 0x89);
+        assert_eq!(id[15], 0x77);
+        assert_eq!(
+            parse_mbid("89AD4AC3-39F7-470E-963A-56509C546377").unwrap(),
+            id
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_mbids() {
+        for bad in [
+            "",
+            "not-an-mbid",
+            "89ad4ac339f7470e963a56509c546377",
+            "89ad4ac3-39f7-470e-963a-56509c54637g",
+            "89ad4ac3-39f7-470e-963a-56509c5463777",
+            "89ad4ac3039f7-470e-963a-56509c54637",
+        ] {
+            assert!(parse_mbid(bad).is_err(), "{bad}");
+        }
+    }
+}

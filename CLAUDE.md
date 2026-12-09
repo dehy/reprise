@@ -16,6 +16,7 @@
 ## Project rules
 
 - **Docs first.** A milestone starts with its file under `docs/roadmap/` (scope and acceptance criteria) and the design sections it needs. Code and tests come after; the docs commit is the first one of the branch.
+- **Docs move with the code.** A commit that adds or changes a feature updates the docs that describe it (architecture, compatibility, roadmap, README) in the same commit.
 - **Measure, don't guess.** Sizes, memory and latency figures in the docs are hypotheses until a benchmark on a real dump confirms them. Write the measured figure, the dump date and the machine next to it.
 - **Compatibility is the spec.** When MusicBrainz and our docs disagree, MusicBrainz wins: fix the docs, or record the difference in [compatibility.md](docs/compatibility.md#known-differences).
 - **No copied MusicBrainz code.** Read `musicbrainz-server`, `mmd-schema` and `sir` to learn behaviour, never copy or port their code. Ask first if porting looks necessary.

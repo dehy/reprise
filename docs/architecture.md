@@ -57,22 +57,12 @@ A directory, immutable, named by dump id (`20261205-002220`):
 
 Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. The key-value store for documents, redirects, browse indexes and secondary keys is chosen in M1: SQLite as tested in M0 doubled the size of release documents, so a SQLite rowid table with large pages is compared with a minimal immutable format (compressed documents in one file, a sorted MBID → offset index). See [open questions](open-questions.md).
 
-What stays out of documents: anything unbounded. An artist does not embed its releases (some have tens of thousands): `inc=releases` on a lookup and browse requests read the browse indexes instead, with MusicBrainz's own limits (25 linked entities on a lookup).
+The minimal format, implemented in `crates/snapshot` (`store` module) and under test against SQLite:
 
-## `reprise-server`
+| File | Contents |
+|---|---|
+| `<name>.dict` | The zstd dictionary of this entity type |
+| `<name>.docs` | Compressed documents, one zstd frame after the other, in MBID order |
+| `<name>.idx` | One 24-byte record per document, sorted by MBID: the 16-byte MBID, then the document's end offset in `.docs` (u64, little endian). A document starts where the previous one ends |
 
-One process, `axum` on `tokio`.
-
-- **Start**: read the configured snapshot directory, check the manifest, open the stores, then listen. If no local snapshot is present, download the newest complete one from object storage first.
-- **Lookup**: resolve redirects, read one document, keep the parts asked for by `inc=`, serialise to XML or JSON. Expected cost: a few page reads and one decompression.
-- **Browse**: range scan on a browse index (`offset`, `limit` ≤ 100), then one document read per result.
-- **Search**: parse the Lucene query, run it on the entity's index, read the matching documents, return them with `score`, `count` and `offset` like MusicBrainz.
-- **Update**: a background task polls object storage for a newer complete snapshot, downloads it next to the current one, opens and checks it, swaps it in atomically, then deletes the old one. Requests in flight finish on the old snapshot.
-- **Operations**: `/health` (snapshot loaded), `/metrics` (Prometheus: requests, latency, snapshot age), structured logs with `tracing`.
-
-Optional, off by default: a per-IP rate limit for public deployments.
-
-## Not in this design (yet)
-
-- **Hourly replication.** MusicBrainz publishes hourly replication packets. Applying them needs a mutable store, which this design avoids on purpose. Revisit after 1.0 ([open questions](open-questions.md)).
-- **Serving straight from object storage**, without a local copy. Possible later as a "cold" mode with a local cache; see [Hosting](hosting.md#could-the-server-read-object-storage-directly).
+A lookup is a binary search in the memory-mapped index and one decompression from the memory-mapped documents. The writer refuses MBIDs out of order or repeated; the reader refuses an index that is not a whole number of records or does not end where the documents end. The same input gives byte-identical files.
