@@ -13,6 +13,14 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/dehy/reprise' }],
       sidebar: [{ autogenerate: { directory: 'docs' } }],
       lastUpdated: false,
+      logo: { light: './src/assets/mark-light.svg', dark: './src/assets/mark-dark.svg' },
+      customCss: [
+        '@fontsource/ibm-plex-sans/latin-400.css',
+        '@fontsource/ibm-plex-sans/latin-500.css',
+        '@fontsource/ibm-plex-mono/latin-400.css',
+        '@fontsource/newsreader/latin-400.css',
+        './src/styles/theme.css',
+      ],
     }),
   ],
 });

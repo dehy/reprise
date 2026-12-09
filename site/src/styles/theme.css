@@ -1,0 +1,98 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Liner notes: warm paper, black ink, one vermilion accent. */
+
+:root {
+  --sl-font: 'IBM Plex Sans', system-ui, sans-serif;
+  --sl-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-display: 'Newsreader', Georgia, serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Dark */
+  --sl-color-accent-low: #3a2015;
+  --sl-color-accent: #d9622f;
+  --sl-color-accent-high: #f3b59a;
+  --sl-color-white: #efe9de;
+  --sl-color-gray-1: #e2dbcf;
+  --sl-color-gray-2: #aaa398;
+  --sl-color-gray-3: #8a847a;
+  --sl-color-gray-4: #4f4a43;
+  --sl-color-gray-5: #34312c;
+  --sl-color-gray-6: #262421;
+  --sl-color-black: #161513;
+
+  --paper: #161513;
+  --card: #1c1a18;
+  --raised: #262421;
+  --ink: #efe9de;
+  --ink-2: #aaa398;
+  --ink-3: #8a847a;
+  --hairline: rgb(239 233 222 / 0.08);
+  --accent: #e0703f;
+  --accent-ink: #f08a5d;
+  --on-accent: #1a0d07;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f6dccd;
+  --sl-color-accent: #b23a0b;
+  --sl-color-accent-high: #6e2406;
+  --sl-color-white: #1f1b16;
+  --sl-color-gray-1: #2f2a23;
+  --sl-color-gray-2: #4a433a;
+  --sl-color-gray-3: #6b6358;
+  --sl-color-gray-4: #9c9488;
+  --sl-color-gray-5: #d6cfc3;
+  --sl-color-gray-6: #ece6db;
+  --sl-color-gray-7: #f3efe7;
+  --sl-color-black: #f7f4ee;
+
+  --paper: #f7f4ee;
+  --card: #fdfbf7;
+  --raised: #efe9df;
+  --ink: #1f1b16;
+  --ink-2: #5e554a;
+  --ink-3: #736a5e;
+  --hairline: rgb(31 27 22 / 0.1);
+  --accent: #b23a0b;
+  --accent-ink: #a83709;
+  --on-accent: #ffffff;
+}
+
+/* Starlight: headings in the display face, quieter tables. */
+.sl-markdown-content :is(h1, h2, h3) {
+  font-weight: 500;
+}
+h1#_top {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+
+/* Quiet chrome: ink title, small mark, selection as a surface step. */
+.site-title {
+  color: var(--sl-color-white);
+  font-weight: 500;
+  gap: 0.5rem;
+}
+.site-title img {
+  height: 1.25rem;
+  width: auto;
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+  background: var(--sl-color-gray-6);
+  color: var(--sl-color-white);
+  font-weight: 500;
+}
+.sidebar-content .large {
+  font-size: var(--sl-text-base);
+  font-weight: 500;
+}
+:root:not([data-theme='light']) .sidebar-content a[aria-current='page'] {
+  background: var(--sl-color-gray-5);
+}

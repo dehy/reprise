@@ -73,7 +73,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   rmSync(out, { recursive: true, force: true });
   for (const from of walk('docs')) {
     const rel = from.slice('docs/'.length);
-    const dest = join(out, rel.replace(/(^|\/)README\.md$/, '$1index.md'));
+    // Starlight labels sidebar groups with the directory name, and lowercases URLs.
+    const dir = rel.replace(/^roadmap\//, 'Roadmap/');
+    const dest = join(out, dir.replace(/(^|\/)README\.md$/, '$1index.md'));
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, convert(readFileSync(join(root, from), 'utf8'), from, ORDER.indexOf(rel)));
   }

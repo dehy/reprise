@@ -49,6 +49,7 @@
 
 - `docs/` is the only source of the documentation. `site/` (Astro and Starlight) renders it to [dehy.github.io/reprise](https://dehy.github.io/reprise/); `site/scripts/sync-docs.mjs` copies the files at build time, and the copies are not committed.
 - Every file in `docs/` starts with a `# Title` line: it becomes the page title. Links between docs stay relative `.md` links, so they work on GitHub too; the sync rewrites them for the site.
+- The landing page (`site/src/pages/index.astro`) reads the roadmap table and the README's "What it covers" table at build time: keep their headings and column order, or the build fails. Its figures come from the M0 results and name their source.
 - `cd site && npm ci && npm run dev` previews the site locally. The `Site` workflow builds it on pull requests and deploys it from `main`.
 
 ## GitHub Actions

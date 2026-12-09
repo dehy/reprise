@@ -1,0 +1,740 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/latin-500.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/newsreader/latin-400.css';
+import '../styles/theme.css';
+import { tableAfter, plain } from '../tables.mjs';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const repo = 'https://github.com/dehy/reprise';
+// Builds run from site/; the repository root is one level up.
+const read = (path: string) => readFileSync(join(process.cwd(), '..', path), 'utf8');
+
+// Single sources: the root README and the roadmap.
+const covers = tableAfter(read('README.md'), '## What it covers');
+const roadmap = tableAfter(read('docs/roadmap/README.md'), '# Roadmap').map(([id, name, outcome, status]) => ({
+  id,
+  name: plain(name),
+  outcome,
+  status: plain(status),
+}));
+const current = roadmap.find((m) => m.status === 'In progress');
+
+// Kind of Blue, Columbia CL 1355 (1959), as MusicBrainz returns it. Data: CC0.
+const release = {
+  id: '79ed3ff2-1b33-3245-8755-947554bc8b3d',
+  title: 'Kind of Blue',
+  artist: 'Miles Davis',
+  meta: ['Columbia CL 1355', 'US', '1959-08-17', '12" vinyl'],
+  sides: [
+    {
+      name: 'Side A',
+      tracks: [
+        ['A1', 'So What', 545426],
+        ['A2', 'Freddie Freeloader', 575800],
+        ['A3', 'Blue in Green', 328666],
+      ],
+    },
+    {
+      name: 'Side B',
+      tracks: [
+        ['B1', 'All Blues', 693800],
+        ['B2', 'Flamenco Sketches', 564800],
+      ],
+    },
+  ],
+} as const;
+// Markdown cell to HTML: escaped text, `code`, links dropped to their text.
+const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const inline = (cell: string) =>
+  plain(cell)
+    .split(/`([^`]+)`/)
+    .map((part, i) => (i % 2 ? `<code>${escape(part)}</code>` : escape(part)))
+    .join('');
+const length = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reprise: a small, read-only server for the MusicBrainz API</title>
+    <meta
+      name="description"
+      content="Reprise answers the read-only MusicBrainz /ws/2 web service from a compact snapshot of the MusicBrainz dumps. One Rust binary, local disk, no database server."
+    />
+    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+    <script is:inline>
+      // Same theme as the docs: Starlight keeps the choice in localStorage.
+      const t = localStorage.getItem('starlight-theme');
+      const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    </script>
+  </head>
+  <body>
+    <header class="nav wrap">
+      <a class="brand" href={`${base}/`} aria-label="Reprise home">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="5.5" cy="9" r="1.75"></circle><circle cx="5.5" cy="15" r="1.75"></circle>
+          <rect x="10" y="3" width="1.75" height="18"></rect><rect x="14.5" y="3" width="4.5" height="18"></rect>
+        </svg>
+        Reprise
+      </a>
+      <nav aria-label="Main">
+        <a href={`${base}/docs/`}>Documentation</a>
+        <a href={`${base}/docs/roadmap/`}>Roadmap</a>
+        <a class="btn btn-quiet" href={repo}>GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero wrap">
+        <div class="hero-text">
+          <p class="status">
+            <span>In development</span>
+            {current && <span>{current.id}: {current.name.toLowerCase()}</span>}
+          </p>
+          <h1>Your own MusicBrainz API, without the 350 GB mirror</h1>
+          <p class="lede">
+            Reprise answers the read-only <code>/ws/2</code> web service from a compact snapshot of the twice-weekly
+            MusicBrainz dumps. One Rust binary, a local disk, no database server.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary" href={`${base}/docs/`}>Read the docs</a>
+            <a class="btn btn-secondary" href={repo}>Source on GitHub</a>
+          </div>
+        </div>
+
+        <figure class="sleeve-scene" aria-label="A release lookup: Kind of Blue by Miles Davis">
+          <div class="record" aria-hidden="true">
+            <div class="label">
+              <svg viewBox="0 0 24 24"><circle cx="5.5" cy="9" r="1.75"></circle><circle cx="5.5" cy="15" r="1.75"></circle><rect x="10" y="3" width="1.75" height="18"></rect><rect x="14.5" y="3" width="4.5" height="18"></rect></svg>
+            </div>
+          </div>
+          <div class="sleeve">
+            <p class="request"><span class="verb">GET</span> /ws/2/release/{release.id.slice(0, 8)}…?inc=recordings</p>
+            <h2>{release.title}</h2>
+            <p class="artist">{release.artist}</p>
+            <p class="meta">{release.meta.join(' · ')}</p>
+            {
+              release.sides.map((side) => (
+                <div class="side">
+                  <p class="side-name">{side.name}</p>
+                  <ol>
+                    {side.tracks.map(([n, title, ms]) => (
+                      <li>
+                        <span class="n">{n}</span>
+                        <span class="t">{title}</span>
+                        <span class="l">{length(ms)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))
+            }
+            <div class="timing">
+              <span class="figure">0.10 ms</span>
+              <span class="caption">median release lookup in the M0 spike, warm cache, dump of 2026-12-05</span>
+            </div>
+          </div>
+        </figure>
+      </section>
+
+      <div class="divider wrap" aria-hidden="true"><span>𝄆</span></div>
+
+      <section class="wrap how">
+        <h2>How it works</h2>
+        <ol class="steps">
+          <li>
+            <h3>Build</h3>
+            <p>
+              Twice a week, a temporary machine loads the new dump into DuckDB and writes every entity as one compressed
+              document, ready to serve.
+            </p>
+            <p class="fig">Dump loaded in about 1 min. 6.0M release documents in about 6 min.</p>
+          </li>
+          <li>
+            <h3>Publish</h3>
+            <p>The snapshot goes to object storage, immutable and named after its dump. The builder is deleted.</p>
+            <p class="fig">All releases: 6.9 GB with zstd and a trained dictionary.</p>
+          </li>
+          <li>
+            <h3>Serve</h3>
+            <p>
+              The server pulls the snapshot to its local disk, swaps it in atomically, and answers from memory-mapped
+              files.
+            </p>
+            <p class="fig">Release lookup p99: 2.5 ms. Recording search p50: 4.3 ms.</p>
+          </li>
+        </ol>
+        <p class="source">
+          Figures from the <a href={`${base}/docs/roadmap/m0-spike/`}>M0 spike</a>: dump 20261205-002220, 8 vCPU and 32 GB
+          RAM, one thread.
+        </p>
+      </section>
+
+      <section class="wrap size">
+        <h2>Disk, for the same data</h2>
+        <div class="chart" role="img" aria-label="musicbrainz-docker needs about 350 GB of disk; a Reprise snapshot is estimated at 25 to 40 GB">
+          <div class="row">
+            <span class="name">musicbrainz-docker<span>PostgreSQL, Solr, Redis, the Perl server</span></span>
+            <span class="bar"><span class="fill neutral" style="width: 100%"></span></span>
+            <span class="value">350 GB</span>
+          </div>
+          <div class="row">
+            <span class="name">Reprise snapshot<span>Estimate from M0</span></span>
+            <span class="bar">
+              <span class="fill accent" style={`width: ${(25 / 350) * 100}%`}></span>
+              <span class="fill range" style={`left: ${(25 / 350) * 100}%; width: ${(15 / 350) * 100}%`}></span>
+            </span>
+            <span class="value">25–40 GB</span>
+          </div>
+        </div>
+        <p class="source">
+          M0 built and measured the release and artist documents and the recording search index; the rest is
+          extrapolated. RAM: the mirror asks for 16 GB, Reprise targets 2 GB, to be measured in M1.
+        </p>
+      </section>
+
+      <div class="divider wrap" aria-hidden="true"><span>𝄇</span></div>
+
+      <section class="wrap split">
+        <div>
+          <h2>What it covers</h2>
+          <dl class="covers">
+            {
+              covers.map(([what, detail]) => (
+                <div>
+                  <dt>{plain(what)}</dt>
+                  <dd set:html={inline(detail)} />
+                </div>
+              ))
+            }
+          </dl>
+        </div>
+        <div>
+          <h2>Roadmap</h2>
+          <ol class="roadmap">
+            {
+              roadmap.map((m) => (
+                <li class={m.status === 'Done' ? 'done' : m.status === 'In progress' ? 'now' : ''}>
+                  <span class="id">{m.id}</span>
+                  <span class="name">{m.name}</span>
+                  <span class="state">{m.status}</span>
+                </li>
+              ))
+            }
+          </ol>
+          <p class="source"><a href={`${base}/docs/roadmap/`}>Every milestone and its acceptance criteria</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>
+        Code under the <a href={`${repo}/blob/main/LICENSE`}>GNU AGPL v3.0 or later</a>. Data from the MusicBrainz dumps
+        keeps its licenses: CC0 for core data, CC BY-NC-SA 3.0 for supplementary data.
+      </p>
+      <p>
+        Reprise is an independent project, not affiliated with or endorsed by the MetaBrainz Foundation. MusicBrainz is a
+        trademark of the MetaBrainz Foundation.
+      </p>
+    </footer>
+  </body>
+</html>
+
+<style>
+  :global(*) {
+    box-sizing: border-box;
+  }
+  :global(body) {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 15px/22px var(--sl-font);
+    -webkit-font-smoothing: antialiased;
+  }
+  :global(a) {
+    color: inherit;
+  }
+  :global(code) {
+    font-family: var(--sl-font-mono);
+    font-size: 0.92em;
+  }
+  :global(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  .wrap {
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 32px;
+  }
+
+  /* Navigation */
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+    font-size: 17px;
+    text-decoration: none;
+  }
+  .mark {
+    width: 20px;
+    height: 20px;
+    fill: var(--ink);
+  }
+  .mark circle {
+    fill: var(--accent);
+  }
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+  nav a {
+    color: var(--ink-2);
+    text-decoration: none;
+    transition: color 150ms var(--ease);
+  }
+  nav a:hover {
+    color: var(--ink);
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    height: 44px;
+    padding-inline: 20px;
+    border-radius: 10px;
+    font-weight: 500;
+    text-decoration: none;
+    transition:
+      background-color 150ms var(--ease),
+      border-color 150ms var(--ease),
+      transform 150ms var(--ease);
+  }
+  .btn:active {
+    transform: scale(0.98);
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .btn-primary:hover {
+    background: var(--accent-ink);
+  }
+  .btn-secondary {
+    background: var(--raised);
+    border: 1px solid var(--hairline);
+    color: var(--ink);
+  }
+  .btn-secondary:hover {
+    border-color: var(--ink-3);
+  }
+  nav .btn-quiet {
+    height: 36px;
+    padding-inline: 16px;
+    border: 1px solid var(--hairline);
+    color: var(--ink);
+  }
+  nav .btn-quiet:hover {
+    border-color: var(--ink-3);
+  }
+
+  /* Hero */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 64px;
+    align-items: center;
+    min-height: calc(100vh - 64px);
+    min-height: calc(100svh - 64px);
+    padding-block: 48px 80px;
+  }
+  .hero-text {
+    animation: rise 480ms var(--ease) both;
+  }
+  .status {
+    display: flex;
+    gap: 12px;
+    margin: 0 0 24px;
+    font: 400 12px/16px var(--sl-font-mono);
+    color: var(--ink-3);
+  }
+  .status span:first-child {
+    color: var(--accent-ink);
+  }
+  h1 {
+    margin: 0;
+    font: 400 64px/1.04 var(--font-display);
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .lede {
+    max-width: 36rem;
+    margin: 24px 0 32px;
+    font-size: 19px;
+    line-height: 29px;
+    color: var(--ink-2);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  /* The sleeve and its record */
+  .sleeve-scene {
+    position: relative;
+    margin: 0;
+    /* The record's centre sits on the sleeve's top edge: padding is half its width. */
+    padding-top: 28%;
+  }
+  .record {
+    position: absolute;
+    top: 0;
+    right: 6%;
+    width: 56%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, transparent 0 31%, rgb(255 255 255 / 0.05) 31.5%, transparent 32.5%),
+      repeating-radial-gradient(circle, #1b1a18 0 1.5px, #23211e 1.5px 3px),
+      #1b1a18;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+    display: grid;
+    place-items: center;
+  }
+  .label {
+    width: 33%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--accent);
+    display: grid;
+    place-items: center;
+  }
+  .label svg {
+    width: 34%;
+    fill: var(--on-accent);
+  }
+  .sleeve {
+    position: relative;
+    background: var(--card);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    padding: 28px 28px 24px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.06);
+  }
+  .request {
+    margin: 0 0 24px;
+    font: 400 12px/16px var(--sl-font-mono);
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
+  }
+  .verb {
+    color: var(--accent-ink);
+  }
+  .sleeve h2 {
+    margin: 0;
+    font: 400 32px/1.1 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  .artist {
+    margin: 4px 0 0;
+    font-size: 17px;
+    color: var(--ink-2);
+  }
+  .meta {
+    margin: 12px 0 0;
+    font: 400 12px/16px var(--sl-font-mono);
+    color: var(--ink-3);
+  }
+  .side {
+    margin-top: 20px;
+  }
+  .side-name {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+  .side ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .side li {
+    display: grid;
+    grid-template-columns: 32px 1fr auto;
+    align-items: baseline;
+    height: 32px;
+    line-height: 32px;
+    border-top: 1px solid var(--hairline);
+  }
+  .n,
+  .l {
+    font: 400 13px/32px var(--sl-font-mono);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .timing {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hairline);
+  }
+  .figure {
+    font: 400 20px/1 var(--sl-font-mono);
+    color: var(--accent-ink);
+    white-space: nowrap;
+  }
+  .caption {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ink-3);
+  }
+
+  /* Divider: the repeat sign */
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    color: var(--ink-3);
+    font-size: 20px;
+  }
+  .divider::before,
+  .divider::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--hairline);
+  }
+
+  /* Sections */
+  section:not(.hero) {
+    padding-block: 80px;
+  }
+  section h2 {
+    margin: 0 0 32px;
+    font: 400 36px/1.15 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  .source {
+    margin: 24px 0 0;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+  .source a {
+    color: var(--ink-2);
+  }
+
+  .steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 48px;
+    counter-reset: step;
+  }
+  .steps li {
+    counter-increment: step;
+    border-top: 1px solid var(--ink);
+    padding-top: 20px;
+  }
+  .steps h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 500;
+  }
+  .steps h3::before {
+    content: counter(step) '  ';
+    white-space: pre;
+    font: 400 13px var(--sl-font-mono);
+    color: var(--ink-3);
+  }
+  .steps p {
+    margin: 0;
+    color: var(--ink-2);
+  }
+  .steps .fig {
+    margin-top: 16px;
+    font: 400 13px/20px var(--sl-font-mono);
+    color: var(--ink);
+  }
+
+  .chart {
+    display: grid;
+    gap: 24px;
+  }
+  .chart .row {
+    display: grid;
+    grid-template-columns: 240px 1fr 96px;
+    align-items: center;
+    gap: 24px;
+  }
+  .chart .name {
+    display: grid;
+    font-weight: 500;
+  }
+  .chart .name span {
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+  .bar {
+    position: relative;
+    height: 24px;
+    background: var(--raised);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .fill {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+  }
+  .fill.neutral {
+    background: var(--ink-3);
+  }
+  .fill.accent {
+    background: var(--accent);
+  }
+  .fill.range {
+    background: var(--accent);
+    opacity: 0.35;
+  }
+  .chart .value {
+    font: 400 15px var(--sl-font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: 64px;
+    align-items: start;
+  }
+  .covers {
+    margin: 0;
+  }
+  .covers div {
+    display: grid;
+    grid-template-columns: 136px 1fr;
+    gap: 16px;
+    padding-block: 12px;
+    border-top: 1px solid var(--hairline);
+  }
+  .covers dt {
+    font-weight: 500;
+  }
+  .covers dd {
+    margin: 0;
+    color: var(--ink-2);
+  }
+  .roadmap {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .roadmap li {
+    display: grid;
+    grid-template-columns: 40px 1fr auto;
+    align-items: center;
+    height: 40px;
+    border-top: 1px solid var(--hairline);
+    color: var(--ink-2);
+  }
+  .roadmap .id,
+  .roadmap .state {
+    font: 400 12px var(--sl-font-mono);
+    color: var(--ink-3);
+  }
+  .roadmap .done .name {
+    color: var(--ink);
+  }
+  .roadmap .now .name {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .roadmap .now .state {
+    color: var(--accent-ink);
+  }
+
+  footer {
+    padding-block: 32px 48px;
+    border-top: 1px solid var(--hairline);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--ink-3);
+  }
+  footer p {
+    max-width: 48rem;
+    margin: 0 0 8px;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-text {
+      animation: none;
+    }
+  }
+
+  @media (max-width: 960px) {
+    .wrap {
+      padding-inline: 24px;
+    }
+    .hero,
+    .split {
+      grid-template-columns: 1fr;
+      gap: 48px;
+    }
+    .hero {
+      min-height: 0;
+      padding-block: 48px 64px;
+    }
+    h1 {
+      font-size: 40px;
+    }
+    .steps {
+      grid-template-columns: 1fr;
+      gap: 32px;
+    }
+    .chart .row {
+      grid-template-columns: 1fr auto;
+      gap: 8px 16px;
+    }
+    .chart .bar {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    nav a:not(.btn) {
+      display: none;
+    }
+  }
+</style>
