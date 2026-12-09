@@ -7,6 +7,7 @@
 //! reprise-spike sample <docs.ndjson> <n> <ids.txt>        random ids, for every bench
 //! reprise-spike store <docs.ndjson> <out.sqlite>          SQLite rowid table, 64 KB pages
 //! reprise-spike flat <docs.ndjson> <dir> <name>           reprise-snapshot store
+//! reprise-spike ids <dir> <name> <n> <ids.txt>         random ids from a built store's index
 //! reprise-spike bench sqlite|flat <path> <ids.txt> <threads>   (flat path: <dir>/<name>)
 //! reprise-spike index <recordings.ndjson> <dir>          one {"id","name","artist","releases","isrcs","length"} per line
 //! reprise-spike search <dir> <queries>
@@ -42,6 +43,7 @@ fn main() -> Result<()> {
         "sample" => sample(arg(1)?, arg(2)?.parse()?, arg(3)?),
         "store" => store(arg(1)?, arg(2)?),
         "flat" => flat(arg(1)?, arg(2)?, arg(3)?),
+        "ids" => ids(arg(1)?, arg(2)?, arg(3)?.parse()?, arg(4)?),
         "bench" => bench(arg(1)?, arg(2)?, arg(3)?, arg(4)?.parse()?),
         "index" => index(arg(1)?, arg(2)?),
         "search" => search(arg(1)?, arg(2)?.parse()?),
@@ -165,6 +167,31 @@ fn flat(input: &str, dir: &str, name: &str) -> Result<()> {
 type Lookup<'a> = Box<dyn FnMut(&[u8; 16]) -> Result<Vec<u8>> + 'a>;
 
 /// Reads one document per id from `threads` threads, and parses it.
+/// `n` random ids read from a store's index, in its text form.
+fn ids(dir: &str, name: &str, n: usize, output: &str) -> Result<()> {
+    let store = Store::open(std::path::Path::new(dir), name)?;
+    let mut rng = rand::rng();
+    let lines: Vec<String> = (0..n)
+        .map(|_| {
+            let h: String = store
+                .id_at(rng.random_range(0..store.len()))
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            format!(
+                "{}-{}-{}-{}-{}",
+                &h[..8],
+                &h[8..12],
+                &h[12..16],
+                &h[16..20],
+                &h[20..]
+            )
+        })
+        .collect();
+    std::fs::write(output, lines.join("\n"))?;
+    Ok(())
+}
+
 fn bench(kind: &str, path: &str, ids: &str, threads: usize) -> Result<()> {
     let ids: Vec<[u8; 16]> = std::fs::read_to_string(ids)?
         .lines()
@@ -237,6 +264,15 @@ fn bench(kind: &str, path: &str, ids: &str, threads: usize) -> Result<()> {
         times.len() as f64 / wall.as_secs_f64()
     );
     report("lookup", &mut times);
+    // Anonymous memory only: the mapped files are page cache, shared and reclaimable.
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        for line in status
+            .lines()
+            .filter(|l| l.starts_with("RssAnon") || l.starts_with("RssFile"))
+        {
+            println!("{line}");
+        }
+    }
     Ok(())
 }
 
