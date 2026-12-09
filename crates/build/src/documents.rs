@@ -145,12 +145,19 @@ fn redirects(db: &duckdb::Connection, entity: &str, out: &Path) -> Result<u64> {
     // Genres have no redirect table: nothing to write.
     if entity != "genre" {
         let mut stmt = db.prepare(&format!(
-            "SELECT r.gid::VARCHAR, e.gid::VARCHAR FROM {t}_gid_redirect r JOIN {t} e ON e.id = r.new_id ORDER BY r.gid"
+            "SELECT r.gid::VARCHAR, e.gid::VARCHAR FROM {t}_gid_redirect r JOIN {t} e ON e.id = r.new_id"
         ))?;
+        let mut pairs = Vec::new();
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let (from, to): (String, String) = (row.get(0)?, row.get(1)?);
-            writer.add(parse_mbid(&from)?, parse_mbid(&to)?)?;
+            pairs.push((parse_mbid(&from)?, parse_mbid(&to)?));
+        }
+        // Sorted here: DuckDB streams an ORDER BY result in sorted runs, not
+        // as one sorted list, when insertion order is not preserved.
+        pairs.sort_unstable();
+        for (from, to) in pairs {
+            writer.add(from, to)?;
         }
     }
     Ok(writer.finish()?)
