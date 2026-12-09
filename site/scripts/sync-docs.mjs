@@ -41,7 +41,6 @@ export function rewrite(href, from) {
       .toLowerCase();
     return `${BASE}/docs/${slug ? `${slug}/` : ''}${hash}`;
   }
-  if (target === 'docs') return `${BASE}/docs/${hash}`;
   return `${REPO}/${isDir ? 'tree' : 'blob'}/main/${target.replace(/\/$/, '')}${hash}`;
 }
 
