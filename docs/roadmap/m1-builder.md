@@ -93,3 +93,5 @@ These lookups were measured before the reader allocated each document's exact si
 - **DuckDB through the `duckdb` crate**, with its bundled engine: one self-contained builder binary, at the cost of slower CI builds.
 - **Uploads through the `object_store` crate**: S3 API in production, a local directory in tests.
 - **The real run is paid** (one temporary instance, about €1, and a bucket): it waits for the product owner's approval.
+- **Signature check through `gpgv`** with the MusicBrainz dump signing key committed in the repository (fingerprint `D5E6 3B4B DCCE 1956 4294 8684 B8FC 2375 C777 580F`, the key the [MusicBrainz download docs](https://musicbrainz.readthedocs.io/en/latest/musicbrainz_database/download.html) name). `gpgv` is installed by default on Debian and Ubuntu; no cryptography crate.
+- **Our own list of tables and columns**, written in Reprise's SQL from the published dump format, checked against the dump's `SCHEMA_SEQUENCE`: the build stops on a schema it does not know. Nothing is fetched from `musicbrainz-server` at build time.
