@@ -4,6 +4,7 @@
 
 mod documents;
 mod dump;
+mod search;
 mod tables;
 mod upload;
 

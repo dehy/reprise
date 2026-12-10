@@ -44,6 +44,7 @@ type Params = Query<Vec<(String, String)>>;
 pub fn router(snapshot: Arc<Snapshot>) -> Router {
     Router::new()
         .route("/ws/2/genre/all", get(genre_all))
+        .route("/ws/2/{entity}", get(search))
         .route("/ws/2/{entity}/{id}", get(lookup))
         .fallback(not_found)
         .with_state(snapshot)
@@ -217,6 +218,78 @@ async fn lookup_reply(
         }
     }
 }
+
+async fn search(
+    State(snapshot): State<Arc<Snapshot>>,
+    Path(entity): Path<String>,
+    Query(params): Params,
+    headers: HeaderMap,
+) -> Response {
+    let reply = search_reply(&snapshot, entity, &params, &headers)
+        .await
+        .unwrap_or_else(|e| e);
+    reply.into_response(&snapshot)
+}
+
+/// The query forms Heron sends, on the fields it uses ([`crate::query`]).
+const QUERY_NOT_SERVED: &str =
+    "This query is not available on Reprise: it answers the queries Heron Broadcaster sends.";
+
+async fn search_reply(
+    snapshot: &Arc<Snapshot>,
+    entity: String,
+    params: &[(String, String)],
+    headers: &HeaderMap,
+) -> Result<Reply, Reply> {
+    format(params, headers)?;
+    if !inc::is_entity(&entity) {
+        return Err(Reply::error(StatusCode::NOT_FOUND, "Not Found"));
+    }
+    let not_served = |msg: &str| Reply::error(StatusCode::NOT_IMPLEMENTED, msg);
+    let Some(text) = param(params, "query") else {
+        return Err(not_served("Browse requests are not available on Reprise."));
+    };
+    if !snapshot.search.contains_key(entity.as_str()) {
+        return Err(not_served(&format!(
+            "{entity} searches are not available on Reprise."
+        )));
+    }
+    let query = crate::query::parse(text).ok_or_else(|| not_served(QUERY_NOT_SERVED))?;
+    // MusicBrainz's bounds: 1 to 100 hits, 25 by default.
+    let limit = param(params, "limit")
+        .and_then(|l| l.parse::<usize>().ok())
+        .map_or(25, |l| l.clamp(1, 100));
+    let offset = param(params, "offset")
+        .and_then(|o| o.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(MAX_OFFSET);
+    let s = Arc::clone(snapshot);
+    let found = tokio::task::spawn_blocking(move || {
+        s.search[entity.as_str()].search(&entity, &query, limit, offset)
+    })
+    .await;
+    match found {
+        Ok(Ok(Some(body))) => Ok(Reply::ok(JSON, body)),
+        Ok(Ok(None)) => Err(not_served(QUERY_NOT_SERVED)),
+        Ok(Err(e)) => {
+            eprintln!("search: {e:#}");
+            Err(Reply::error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal Server Error",
+            ))
+        }
+        Err(e) => {
+            eprintln!("search: {e}");
+            Err(Reply::error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal Server Error",
+            ))
+        }
+    }
+}
+
+/// Paging deeper keeps every hit before the page in memory.
+const MAX_OFFSET: usize = 10_000;
 
 async fn genre_all(
     State(snapshot): State<Arc<Snapshot>>,

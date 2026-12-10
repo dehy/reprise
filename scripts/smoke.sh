@@ -29,7 +29,9 @@ for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; 
 while read -r path; do
   case "$path" in '' | '#'*) continue ;; esac
   echo "GET $path"
-  curl -s -w '\n%{http_code}\n\n' "http://127.0.0.1:$port$path"
+  # A search answer's time changes on every run.
+  curl -s -w '\n%{http_code}\n\n' "http://127.0.0.1:$port$path" |
+    sed -E 's/"created":"[^"]*"/"created":"(time)"/'
 done < "$root/tests/smoke/requests.txt" > "$tmp/answers.txt"
 
 if [ "${UPDATE:-}" = 1 ]; then

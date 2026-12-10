@@ -43,6 +43,10 @@ Read from `mbsssss` (the Solr schemas) and `mb-solr` (the Solr plugins) on 2026-
 - [ ] Every query form Heron sends has a test on the fixture snapshot, and the smoke test covers one of each.
 - [ ] Measured on the real dump: index and hit sizes, build time, and search latency p50 and p99 under Heron's queries.
 
+## Progress
+
+1. **First pass** (done): the builder writes `search/release/` and `search/recording/` (snapshot format 2.1); the server parses Heron's query forms, searches, and answers with MusicBrainz's envelope and normalised scores; the smoke test covers each form and the refusals. The hits' shape is a first draft from nine musicbrainz.org answers, to be matched field by field with the [oracle's answers](#oracle-run): `artist-credit-id`, `tags`, the discs' `disc-count`, the artists' aliases in recording hits, and keys MusicBrainz leaves out rather than sending `null`.
+
 ## Oracle run
 
 The M2 oracle machine also loads MusicBrainz's pre-built search indexes, which are made from the latest dump, the one the M2 snapshot is built from. It answers about 900 Heron-like queries drawn from that dump (`release`, recording searches on albums, on an album, on singles, without filters, by `rgid` and by `rgid OR reid`), and keeps the answers for M3 to compare with, so M3 needs no machine of its own until its final measurement.

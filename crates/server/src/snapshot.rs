@@ -11,7 +11,10 @@ use anyhow::Result;
 use reprise_snapshot::Mbid;
 use reprise_snapshot::manifest::Manifest;
 use reprise_snapshot::redirects::Redirects;
+use reprise_snapshot::search::SEARCHED;
 use reprise_snapshot::store::Store;
+
+use crate::search::Searcher;
 
 /// The entity types looked up.
 pub const LOOKED_UP: [&str; 2] = ["artist", "release"];
@@ -30,6 +33,8 @@ pub struct Snapshot {
     entities: BTreeMap<&'static str, (Store, Redirects)>,
     genres: BTreeMap<&'static str, Store>,
     rels: Store,
+    /// The search indexes, for snapshots that have them.
+    pub search: BTreeMap<&'static str, Searcher>,
 }
 
 impl Snapshot {
@@ -45,8 +50,15 @@ impl Snapshot {
         for name in GENRED {
             genres.insert(name, Store::open(dir, &format!("{name}.misc"))?);
         }
+        let mut search = BTreeMap::new();
+        for name in SEARCHED {
+            if dir.join("search").join(name).exists() {
+                search.insert(name, Searcher::open(dir, name)?);
+            }
+        }
         Ok(Self {
             dump: manifest.dump,
+            search,
             entities,
             genres,
             rels: Store::open(dir, "artist.rels")?,

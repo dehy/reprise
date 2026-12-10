@@ -81,6 +81,7 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
         "artist.rels".to_owned(),
         documents(db, "artist", "artist.rels", &query, work, out)?,
     );
+    counts.extend(crate::search::build(db, work, out)?);
     Manifest::write(out, id, counts)?;
     Ok(())
 }
@@ -283,6 +284,34 @@ mod tests {
         serde_json::from_slice(&bytes.unwrap_or_else(|| panic!("{entity} {id}"))).unwrap()
     }
 
+    /// The search indexes hold every release and recording, and their hits.
+    fn search_indexes(out: &Path) {
+        use reprise_snapshot::search;
+        use tantivy::schema::Value as _;
+        let manifest = Manifest::open(out).unwrap();
+        assert_eq!(manifest.counts["search/release"], 1);
+        assert_eq!(manifest.counts["search/recording"], 2);
+        let index = search::open(out, "recording").unwrap();
+        let searcher = index.reader().unwrap().searcher();
+        let field = search::field(&index, "hit").unwrap();
+        let doc: tantivy::TantivyDocument = searcher.doc(tantivy::DocAddress::new(0, 0)).unwrap();
+        let hit: Value =
+            serde_json::from_str(doc.get_first(field).unwrap().as_str().unwrap()).unwrap();
+        let release = &hit["releases"][0];
+        assert_eq!(release["release-group"]["primary-type"], "Album");
+        // The tracks before this one on its medium.
+        let track = &release["media"][0];
+        assert_eq!(
+            track["track-offset"].as_u64().unwrap() + 1,
+            track["track"][0]["number"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        );
+        assert!(hit["title"].is_string());
+    }
+
     #[test]
     fn builds_the_fixture_dump_the_same_way_twice() {
         let root = std::env::temp_dir().join(format!("reprise-build-{}", std::process::id()));
@@ -296,7 +325,12 @@ mod tests {
         manifest.verify(&out).unwrap();
         assert_eq!(manifest.counts["artist"], 2);
         assert_eq!(manifest.counts["artist.redirects"], 1);
-        for f in &manifest.files {
+        // Tantivy names its files at random: the indexes are checked below.
+        for f in manifest
+            .files
+            .iter()
+            .filter(|f| !f.path.starts_with("search/"))
+        {
             let (a, b) = (out.join(&f.path), again.join(&f.path));
             assert!(
                 std::fs::read(a).unwrap() == std::fs::read(b).unwrap(),
@@ -304,7 +338,8 @@ mod tests {
                 f.path
             );
         }
-        assert_eq!(Manifest::open(&again).unwrap(), manifest);
+        assert_eq!(Manifest::open(&again).unwrap().counts, manifest.counts);
+        search_indexes(&out);
         let work = root.join("a/work");
         let db = tables::open(&work, "1GB").unwrap();
         let refused = build(&db, ID, &work, &out).unwrap_err();

@@ -5,6 +5,7 @@
 pub mod collation;
 pub mod manifest;
 pub mod redirects;
+pub mod search;
 pub mod store;
 
 use std::path::{Path, PathBuf};
