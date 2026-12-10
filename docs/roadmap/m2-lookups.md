@@ -59,10 +59,14 @@ The release documents now look up each track recording's first release date: tha
 | release, 64 connections | p50 104 ms, p99 819 ms, **661/s** | p50 5.7 ms, p99 46 ms, **10,887/s** |
 | release with `inc=artist-credits+labels+recordings+release-groups`, 64 connections | p50 103 ms, p99 797 ms, 653/s | p50 6.1 ms, p99 99 ms, 10,293/s |
 | recording, 64 connections | p50 99 ms, p99 707 ms, 651/s | p50 1.9 ms, p99 42 ms, **29,805/s** |
-| artist, work, url, label, 1 connection | p50 65 µs, p99 under 0.7 ms (10 ms for urls just after the cache drop), 13,300–13,900/s | |
-| artist, work, url, label, 64 connections | p50 1.4 ms, p99 2.8 ms, **43,000–45,000/s** | |
+| artist, 1 connection, first 20 s | p50 65 µs, p99 0.17 ms, 13,703/s | p50 0.59 ms, p99 77 ms, 1,528/s |
+| artist, 1 connection, next 30 s | p50 65 µs, p99 0.11 ms, 13,716/s | p50 79 µs, p99 37 ms, 7,189/s |
+| artist, 64 connections | p50 1.5 ms, p99 2.8 ms, 43,447/s | p50 1.4 ms, p99 3.2 ms, **44,274/s** |
+| url, 1 connection, next 30 s | p50 66 µs, p99 0.21 ms, 13,469/s | p50 1.3 ms, p99 106 ms, 826/s |
+| url, 64 connections | p50 1.5 ms, p99 2.8 ms, 43,221/s | p50 1.5 ms, p99 15 ms, **39,904/s** |
+| work, label, 64 connections (not rerun) | 44,641–44,832/s, p99 2.6 ms | |
 
-Before the fix, the disk read 600 MB/s for a few hundred lookups a second: 345 KB per read. After, 4 KB per read. Artists, works, urls and labels were fast before it: their stores fit in the 4 GB. With one connection, p99 still reaches 0.4–1 s on releases and recordings after the fix, probably reclaim stalls when the cgroup is full; to look at with the server's own memory. The server holds **40 to 83 MB** of anonymous memory after these runs.
+Before the fix, the disk read 600 MB/s for a few hundred lookups a second: 345 KB per read. After, 4 KB per read. The fix has a cost on stores that fit in memory: read-ahead used to load them in a few large reads, so their first minute of lookups is now slower (urls: 826 a second with one connection instead of 13,469, until their pages are in memory). Under load they keep their throughput, and the stores that do not fit gain 16 to 45 times: the fix stays. Warming the indexes at start (`MADV_WILLNEED`) could recover the first minute; to measure with snapshot swaps in M3. With one connection, p99 still reaches 0.4–1 s on releases and recordings after the fix, probably reclaim stalls when the cgroup is full; to look at with the server's own memory. The server holds **40 to 83 MB** of anonymous memory after these runs.
 
 ### Size of the `inc=` data
 
