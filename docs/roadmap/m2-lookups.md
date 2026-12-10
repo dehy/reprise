@@ -28,6 +28,10 @@
 - [ ] Measured on the real snapshot, on the machine shape of the reference deployment: lookup latency p50 and p99 with and without `inc=`, throughput, and the server's anonymous memory under load. The README's targets are confirmed or corrected.
 - [ ] `docs/architecture.md` describes the server as built.
 
+## Progress
+
+1. **Server and `inc=` checks** (done): `reprise-server` serves the 13 lookups, merged MBIDs, `genre/all`, the errors and the headers. It accepts and refuses `inc=` values exactly as musicbrainz.org did on 2026-12-10 ([lookups](../compatibility.md#lookups)): about 80 throttled requests with an unknown MBID, since MusicBrainz checks `inc=` before the lookup. Releases answer `artist-credits`, `labels`, `media`, `recordings` and `release-groups`; recordings and release groups answer `artist-credits`. The other values answer 501 for now. The builder now adds a medium's `id`, a track's recording `first-release-date`, an artist credit's `country`, and the `artist-credit` of recordings and release groups: snapshots built by M1 lack them and must be rebuilt.
+
 ## Not in M2
 
 - XML (M4), browse and the other lookups (`discid`, `isrc`, `iswc`, `url?resource=`: M5), search (M6).

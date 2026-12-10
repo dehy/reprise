@@ -88,9 +88,21 @@ pub fn parse_mbid(text: &str) -> Result<Mbid> {
     Ok(out)
 }
 
+/// The 36-character text form of an MBID, lowercase as MusicBrainz prints it.
+pub fn format_mbid(id: &Mbid) -> String {
+    let mut out = String::with_capacity(36);
+    for (i, byte) in id.iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            out.push('-');
+        }
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_mbid;
+    use super::{format_mbid, parse_mbid};
 
     #[test]
     fn parses_an_mbid() {
@@ -101,6 +113,7 @@ mod tests {
             parse_mbid("89AD4AC3-39F7-470E-963A-56509C546377").unwrap(),
             id
         );
+        assert_eq!(format_mbid(&id), "89ad4ac3-39f7-470e-963a-56509c546377");
     }
 
     #[test]

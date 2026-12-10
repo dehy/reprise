@@ -24,11 +24,13 @@ CREATE OR REPLACE TABLE ac AS
 SELECT n.artist_credit AS id,
   to_json(list({'name': n.name, 'joinphrase': n.join_phrase,
                 'artist': {'id': a.gid::VARCHAR, 'name': a.name, 'sort-name': a.sort_name,
-                           'disambiguation': a.comment, 'type': t.name, 'type-id': t.gid::VARCHAR}}
+                           'disambiguation': a.comment, 'type': t.name, 'type-id': t.gid::VARCHAR,
+                           'country': cc.code}}
                ORDER BY n.position)) AS credit
 FROM artist_credit_name n
 JOIN artist a ON a.id = n.artist
 LEFT JOIN artist_type t ON t.id = a.type
+LEFT JOIN country_code cc ON cc.area = a.area
 GROUP BY n.artist_credit;
 
 -- Release events, with and without a country, and their sort key.
@@ -49,9 +51,11 @@ SELECT rg.id, rg.gid, to_json({
   'primary-type': pt.name, 'primary-type-id': pt.gid::VARCHAR,
   'secondary-types': coalesce(st.names, []::VARCHAR[]),
   'secondary-type-ids': coalesce(st.ids, []::VARCHAR[]),
-  'first-release-date': d(m.first_release_date_year, m.first_release_date_month, m.first_release_date_day)
+  'first-release-date': d(m.first_release_date_year, m.first_release_date_month, m.first_release_date_day),
+  'artist-credit': ac.credit
 }) AS doc
 FROM release_group rg
+LEFT JOIN ac ON ac.id = rg.artist_credit
 LEFT JOIN release_group_primary_type pt ON pt.id = rg.type
 LEFT JOIN release_group_meta m ON m.id = rg.id
 LEFT JOIN (

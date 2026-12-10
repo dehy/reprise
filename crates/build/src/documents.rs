@@ -277,9 +277,17 @@ mod tests {
             track["recording"]["artist-credit"][0]["joinphrase"],
             " feat. "
         );
+        assert_eq!(track["recording"]["first-release-date"], "2019");
+        assert!(release["media"][0]["id"].is_string());
+        assert_eq!(release["artist-credit"][0]["artist"]["country"], "FD");
+        assert_eq!(
+            release["release-group"]["artist-credit"],
+            release["artist-credit"]
+        );
 
         let song = doc(&out, "recording", "5e000000-0000-4000-8000-000000000001");
         assert_eq!(song["first-release-date"], "2019");
+        assert_eq!(song["artist-credit"], track["recording"]["artist-credit"]);
         let demo = doc(&out, "recording", "c5000000-0000-4000-8000-000000000002");
         assert_eq!(demo["first-release-date"], Value::Null);
 

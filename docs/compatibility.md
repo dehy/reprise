@@ -29,7 +29,7 @@ Behaviour to match, not only data:
 
 ## Documents
 
-A snapshot holds one JSON document per entity, shaped like MusicBrainz's JSON lookup. M1 builds what a lookup **without `inc=`** returns, from real lookups made on musicbrainz.org on 2026-12-09 (one per entity type). Releases also keep what M0 built for `inc=artist-credits+labels+recordings+release-groups`, under the same keys as the API. From M2 on, the server removes the keys of the `inc=` values a request did not ask for.
+A snapshot holds one JSON document per entity, shaped like MusicBrainz's JSON lookup. M1 builds what a lookup **without `inc=`** returns, from real lookups made on musicbrainz.org on 2026-12-09 (one per entity type). Documents also hold, under the same keys as the API, the data of some `inc=` values ([lookups](#lookups)): a release's `artist-credit`, `label-info`, `media` and `release-group`; a recording's and a release group's `artist-credit`. The server removes the keys of the `inc=` values a request did not ask for.
 
 Rules seen in every sample:
 
@@ -67,6 +67,65 @@ Derived values, to be checked against the oracle in M2:
 - `cover-art-archive.darkened` is set when the release's cover art was hidden by an admin.
 - Lists inside a document (`ipis`, `isnis`, `iswcs`, `languages`, `attributes`, `release-events`, `secondary-types`) have a fixed order, so the same dump always gives the same bytes. Whether MusicBrainz uses the same order is checked in M2.
 
+## Lookups
+
+`/ws/2/<entity>/<mbid>`. The `inc=` values each lookup accepts, as musicbrainz.org answered on 2026-12-10 with an unknown MBID (it checks `inc=` first). *rels* stands for the 13 `<entity>-rels` values (`area-rels` … `work-rels`).
+
+| Entity | Accepted `inc=` |
+|---|---|
+| area, event, place, work | rels, `aliases`, `annotation`, `tags`, `ratings`, `genres`, `artist-credits`, `discids`, `media`, `isrcs` |
+| artist | the same, and `recordings`, `releases`, `release-groups`, `works`, `various-artists` |
+| genre | anything: a genre lookup ignores `inc=` |
+| instrument, series | rels, `aliases`, `annotation`, `tags`, `genres`, `artist-credits`, `discids`, `media`, `isrcs` (no `ratings`) |
+| label | as area, and `releases` |
+| recording | as area, and `releases`, `release-groups`, `work-level-rels` |
+| release | as area, and `labels`, `recordings`, `release-groups`, `collections`, `recording-level-rels`, `release-group-level-rels`, `work-level-rels` |
+| release-group | as area, and `releases` |
+| url | rels, `artist-credits`, `discids`, `media`, `isrcs` |
+
+The `user-` forms of `tags`, `ratings` and `genres` (and `user-collections` on a release) are accepted wherever the plain form is, and answer 401.
+
+Switches are accepted only with the data they apply to, except on the entity that holds it:
+
+| Switch | Needs one of | Except on |
+|---|---|---|
+| `discids`, `media` | `releases` | release |
+| `isrcs` | `recordings` | recording |
+| `various-artists` | `releases` | |
+| `artist-credits` | `release-groups`, `releases`, `release-group-rels`, `release-rels`, `recordings`, `works`, `recording-rels` | recording, release, release-group |
+
+What each `inc=` adds to a release, from real lookups on 2026-12-10:
+
+- `artist-credits`: `artist-credit` on the release, and on its release group and its tracks and their recordings when those are asked for too. Each credit's artist has `id`, `name`, `sort-name`, `disambiguation`, `type`, `type-id`, `country`.
+- `labels`: `label-info`, each with `catalog-number` and `label` (`id`, `name`, `sort-name`, `disambiguation`, `type`, `type-id`, `label-code`).
+- `media`: `media`, each with `id`, `position`, `title`, `format`, `format-id`, `track-count`.
+- `recordings`: `media` as above with `track-offset` and `tracks` (`id`, `position`, `number`, `title`, `length`, `recording`), the recording with `id`, `title`, `length`, `video`, `disambiguation`, `first-release-date`.
+- `release-groups`: `release-group`, the same keys as a release-group lookup.
+
+`/ws/2/genre/all` lists every genre by name, 25 per page by default: `limit=0` also means 25, and a `limit` above 100 means 100. A page past the end is empty and reports the offset as `genre-count`. `fmt=txt` (or `Accept: text/plain`) gives every name, one per line with no final newline, and ignores `limit` and `offset`.
+
+## Errors
+
+Measured on musicbrainz.org on 2026-12-10, with `fmt=json`. The body is `{"error": "<message>", "help": "For usage, please see: https://musicbrainz.org/development/mmd"}` (key order varies), served as `application/json; charset=utf-8`.
+
+| Request | Status | `error` |
+|---|---|---|
+| Malformed MBID, or the nil MBID `00000000-0000-0000-0000-000000000000` | 400 | `Invalid mbid.` |
+| Well-formed MBID that matches nothing | 404 | `Not Found` |
+| Unknown path, like `/ws/2/artis/<mbid>` | 404 | `Not Found` |
+| An `inc=` value the entity does not allow | 400 | `<inc> is not a valid inc parameter for the <entity> resource.` |
+| A switch without the subquery it applies to, like `inc=discids` on an area | 400 | `<inc> is not a valid option for the inc parameter for the <entity> resource unless you specify one of the following other inc parameters: <list>` |
+| `user-tags`, `user-ratings`, `user-genres` without credentials | 401 | `You are not authorized to access this resource.` |
+| `type=` without `inc=releases` or `inc=release-groups` | 400 | `type is not a valid parameter unless releases or release-groups are requested.` |
+| `status=` without `inc=releases` | 400 | `status is not a valid parameter unless releases are requested.` |
+| An unknown `type=` or `status=` value (several are separated by `\|`) | 400 | `<value> is not a recognized release-group type.` / `<value> is not a recognized release status.` |
+| `limit=` or `offset=` that is not a positive integer (`genre/all`) | 400 | `The 'limit' and 'offset' parameters must be positive integers` |
+| `fmt=` other than `json` or `xml` | 406 | An XML body, whatever was asked: `Invalid format. Either set an Accept header (recognized mime types are application/json and application/xml), or include a fmt= argument in the query string (valid values for fmt are json and xml).` |
+
+Checks run in this order, and the first failure answers: `fmt=`, then each `inc=` value in the order given, then the switches' needs, then credentials, then `type=` and `status=`, then the MBID's form, then the lookup. So an invalid `inc=` on a malformed MBID is a 400 about the `inc=`. Accepted without error: an MBID in uppercase (the answer prints it in lowercase), an empty `inc=`, the same `inc` value twice. A trailing `/` after the MBID is a 404. In the switch error, musicbrainz.org lists the other values in a different order from one response to the next.
+
+musicbrainz.org also answers 503 when a client goes over its rate limit (`{"error": "The MusicBrainz web server is currently busy. Please try again later."}`). Reprise has no rate limit of its own.
+
 ## Out of scope
 
 - Every `POST`/`PUT`/`DELETE` (tags, ratings, ISRCs, barcodes, collections).
@@ -76,7 +135,7 @@ Derived values, to be checked against the oracle in M2:
 
 ## Headers
 
-Reprise adds `X-Reprise-Dump: <dump-id>` to every response, so clients know how old the data is. It sends no other header MusicBrainz does not send, apart from caching headers (`ETag` from the dump id, `Cache-Control`).
+Reprise adds `X-Reprise-Dump: <dump-id>` to every response, so clients know how old the data is. Like musicbrainz.org, it sends `Access-Control-Allow-Origin: *` on every response. It sends no other header MusicBrainz does not send, apart from caching headers on successful answers: `ETag` set to the dump id in quotes (one snapshot always gives the same answer to the same request), and `Cache-Control: public, max-age=3600`. musicbrainz.org computes its `ETag` from the body instead.
 
 ## How we test it
 
@@ -89,4 +148,9 @@ Search results cannot be identical: MusicBrainz ranks with Solr, Reprise with it
 
 ## Known differences
 
-None yet. Each entry: the request, what MusicBrainz returns, what Reprise returns, and why we accept it.
+Each entry: the request, what MusicBrainz returns, what Reprise returns, and why we accept it.
+
+| Request | MusicBrainz | Reprise | Why |
+|---|---|---|---|
+| Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | XML comes in [M4](roadmap/README.md). Until then, clients must ask for JSON. |
+| An `inc=` value whose data the snapshot does not hold yet | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |

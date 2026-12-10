@@ -54,7 +54,7 @@ LEFT JOIN (
 ) li ON li.release = r.id
 LEFT JOIN (
   SELECT md.release, list({
-    'position': md.position, 'title': md.name, 'format': mf.name, 'format-id': mf.gid::VARCHAR,
+    'id': md.gid::VARCHAR, 'position': md.position, 'title': md.name, 'format': mf.name, 'format-id': mf.gid::VARCHAR,
     'track-count': md.track_count, 'track-offset': 0, 'tracks': coalesce(tr.v, [])
   } ORDER BY md.position) AS v
   FROM medium md
@@ -64,13 +64,25 @@ LEFT JOIN (
       'id': t.gid::VARCHAR, 'position': t.position, 'number': t.number, 'title': t.name,
       'length': t.length, 'artist-credit': tac.credit,
       'recording': {'id': rec.gid::VARCHAR, 'title': rec.name, 'length': rec.length,
-                    'video': rec.video, 'disambiguation': rec.comment, 'artist-credit': rac.credit}
+                    'video': rec.video, 'disambiguation': rec.comment, 'artist-credit': rac.credit,
+                    'first-release-date': rf.date}
     } ORDER BY t.position) AS v
     FROM track t
     JOIN medium mm ON mm.id = t.medium AND mm.release IN (SELECT id FROM c)
     JOIN recording rec ON rec.id = t.recording
     LEFT JOIN ac tac ON tac.id = t.artist_credit
     LEFT JOIN ac rac ON rac.id = rec.artist_credit
+    -- Same date as the recording's own document (recording.sql), for the recordings of this chunk.
+    LEFT JOIN (
+      SELECT t2.recording, arg_min(e.ev.date, e.k) AS date
+      FROM track t2
+      JOIN medium m2 ON m2.id = t2.medium
+      JOIN release_event e ON e.release = m2.release
+      WHERE e.k IS NOT NULL AND t2.recording IN (
+        SELECT t3.recording FROM track t3 JOIN medium m3 ON m3.id = t3.medium
+        WHERE m3.release IN (SELECT id FROM c))
+      GROUP BY t2.recording
+    ) rf ON rf.recording = rec.id
     GROUP BY t.medium
   ) tr ON tr.medium = md.id
   WHERE md.release IN (SELECT id FROM c)
