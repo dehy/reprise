@@ -146,7 +146,16 @@ What the figures say:
 
 - **Heron's load is far below these rates.** Each Heron install sends at most one MusicBrainz request every 1.2 s (its rate limiter).
 - **`genres` costs reads**: one genre document per recording, label, release group and artist the release shows, so the second lookup answers fewer requests a second than the first, though its answers are half the size (no artist credits). On the largest releases (box sets of thousands of tracks) it is the slowest answer Reprise gives.
-- **The server's anonymous memory reached 2.8 GB** on the largest releases at 64 connections, against 0.56 GB and 0.65 GB for the two release lookups on random releases. The render budget (1 GB) counts the stored documents, not the genre documents read on top nor what the allocator keeps after an answer. It stays at 2.8 GB afterwards: memory kept by the allocator, which squeezes the page cache in a 4 GB server. To look into before the first deployment: count the genre reads in the budget, and an allocator that returns memory, or fewer arenas.
+- **The server's anonymous memory reached 2.8 GB** on the largest releases at 64 connections, against 0.56 GB and 0.65 GB for the two release lookups on random releases, and stayed there afterwards. Measured again the same night on another instance of the same type, same dump and setup, at commit `62f8237` (same server code), with the 20 releases with the most tracks repeated (heavier than the 1,000 above): the cause is glibc's malloc arenas, one per thread up to 8 per CPU, each keeping what it freed. With `MALLOC_ARENA_MAX=2`, memory stays within the render budget, for 18 % fewer requests a second on random releases:
+
+  | 64 connections, 30 s | Default | `MALLOC_ARENA_MAX=2` |
+  |---|---|---|
+  | Largest releases: anonymous memory, peak (5 s after) | 3.7 GB (3.7 GB) | **1.0 GB** (0.8 GB) |
+  | Largest releases: requests a second, p50 | 23, 1.95 s | 16, 1.11 s |
+  | Random releases: anonymous memory, peak | 203 MB | **41 MB** |
+  | Random releases: requests a second, p50, p99 | 7,099, 8.6 ms, 31 ms | 5,818, 10.5 ms, 32 ms |
+
+  The deployment sets `MALLOC_ARENA_MAX=2` (M4). Both runs of the largest releases have wrk timeouts (2 s): the render budget queues them, as designed.
 - A few one-connection runs have a p99 near 1 s while their p50 stays under 2 ms (release, first lookup; artist, `artist-rels`): single slow answers, not explained yet. The oracle run measures again.
 
 ## Not in M2

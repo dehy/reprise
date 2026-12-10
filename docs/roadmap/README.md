@@ -8,7 +8,7 @@ One milestone at a time, in order. A milestone gets its own file here, with scop
 | M1 | [Snapshot builder](m1-builder.md) | `reprise-build` turns a real dump into a verified snapshot and uploads it | Done |
 | M2 | [Heron's lookups, JSON](m2-lookups.md) | Release and artist lookups with the `inc=` values Heron sends, redirects, errors; the rest removed | |
 | M3 | [Heron's searches](m3-search.md) | Release and recording search on the fields and query forms Heron uses, scored like MusicBrainz | |
-| M4 | First deployment | Container image, server pulls and swaps snapshots, builder runs twice a week, test instance on Scaleway that Heron points to | |
+| M4 | First deployment | Container image (with `MALLOC_ARENA_MAX=2`, see [M2](m2-lookups.md#herons-scope)), server pulls and swaps snapshots, builder runs twice a week, test instance on Scaleway that Heron points to | |
 | M5 | 1.0 | Heron's corpus diffed against the oracle, known differences documented, benchmarks published | |
 
 After 1.0, candidates only: hourly replication, a cold mode reading object storage directly. See [open questions](../open-questions.md).

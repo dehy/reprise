@@ -20,7 +20,7 @@ Heron only **reads**. Reading needs neither a relational database that accepts e
 2. **stores** it in object storage;
 3. **serves** `/ws/2` from that snapshot with a single small Rust binary.
 
-Targets: **under 60 GB of disk and 2 GB of RAM** for the server, single-digit millisecond lookups. With Heron's lookups only, the snapshot is 8.7 GB and lookups take a few milliseconds at the median; the server's memory stays under 0.7 GB except on the largest releases, where it reached 2.8 GB ([M2](docs/roadmap/m2-lookups.md#herons-scope), dump of 2026-12-10). [M0](docs/roadmap/m0-spike.md#results) measured part of a snapshot on a real dump: about 25–40 GB of disk expected in all, lookups well under 5 ms; server RAM is still to be measured (M1).
+Targets: **under 60 GB of disk and 2 GB of RAM** for the server, single-digit millisecond lookups. With Heron's lookups only, the snapshot is 8.7 GB and lookups take a few milliseconds at the median; the server's memory stays under 1 GB with `MALLOC_ARENA_MAX=2`, even on the largest releases ([M2](docs/roadmap/m2-lookups.md#herons-scope), dump of 2026-12-10). [M0](docs/roadmap/m0-spike.md#results) measured part of a snapshot on a real dump: about 25–40 GB of disk expected in all, lookups well under 5 ms; server RAM is still to be measured (M1).
 
 ## What it covers
 
