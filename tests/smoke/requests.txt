@@ -22,5 +22,6 @@
 /ws/2/recording?query=%28rgid%3A7e000000-0000-4000-8000-000000000001%20OR%20reid%3A7e000000-0000-4000-8000-000000000001%29&limit=100&fmt=json
 /ws/2/recording?query=recording%3A%22Song%22%20AND%20NOT%20comment%3Alive&fmt=json
 /ws/2/recording?query=Song%20One&limit=100&fmt=json
+/ws/2/recording?query=hit%3Asong&fmt=json
 /ws/2/label?query=label%3A%22Fred%22&limit=10&fmt=json
 /ws/2/recording?fmt=json

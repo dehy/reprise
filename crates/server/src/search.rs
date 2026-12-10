@@ -15,15 +15,20 @@ use tantivy::{Index, IndexReader, TantivyDocument, Term};
 use crate::query::{Query, Value};
 
 pub struct Searcher {
+    entity: &'static str,
     index: Index,
     reader: IndexReader,
 }
 
 impl Searcher {
-    pub fn open(dir: &std::path::Path, entity: &str) -> Result<Self> {
+    pub fn open(dir: &std::path::Path, entity: &'static str) -> Result<Self> {
         let index = search::open(dir, entity)?;
         let reader = index.reader()?;
-        Ok(Self { index, reader })
+        Ok(Self {
+            entity,
+            index,
+            reader,
+        })
     }
 
     /// The answer to `query`, or `None` when it uses a field the index does
@@ -87,9 +92,11 @@ impl Searcher {
     fn build(&self, query: &Query) -> Result<Option<Box<dyn TQuery>>> {
         Ok(match query {
             Query::Field(name, value) => {
-                let Ok(field) = search::field(&self.index, name) else {
+                // Only the fields Heron queries: the others are not indexed.
+                if !search::fields(self.entity).iter().any(|(n, _)| n == name) {
                     return Ok(None);
-                };
+                }
+                let field = search::field(&self.index, name)?;
                 Some(self.value(field, value)?)
             }
             Query::And(clauses) => {

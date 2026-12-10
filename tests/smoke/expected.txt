@@ -87,6 +87,10 @@ GET /ws/2/recording?query=Song%20One&limit=100&fmt=json
 {"error":"This query is not available on Reprise: it answers the queries Heron Broadcaster sends.","help":"For usage, please see: https://musicbrainz.org/development/mmd"}
 501
 
+GET /ws/2/recording?query=hit%3Asong&fmt=json
+{"error":"This query is not available on Reprise: it answers the queries Heron Broadcaster sends.","help":"For usage, please see: https://musicbrainz.org/development/mmd"}
+501
+
 GET /ws/2/label?query=label%3A%22Fred%22&limit=10&fmt=json
 {"error":"label searches are not available on Reprise.","help":"For usage, please see: https://musicbrainz.org/development/mmd"}
 501
