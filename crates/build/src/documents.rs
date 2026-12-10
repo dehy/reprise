@@ -319,6 +319,8 @@ mod tests {
                 .iter()
                 .filter(|t| t.archive == archive)
                 .map(|t| format!("mbdump/{}", t.file))
+                // Like the dump, leave out the empty link tables that have no fixture.
+                .filter(|m| fixtures().join(m).exists())
                 .collect();
             if archive == "core" {
                 members.push("SCHEMA_SEQUENCE".into());

@@ -225,18 +225,26 @@ pub fn archive_file(archive: &str) -> &'static str {
 
 /// Unpacks the needed tables (and `SCHEMA_SEQUENCE`) from the verified
 /// archives in `dump` into `out/mbdump/`, with `lbzip2` when installed.
+/// The dump leaves empty tables out: a missing link table is written empty.
 pub fn extract(dump: &Path, out: &Path) -> Result<()> {
     std::fs::create_dir_all(out)?;
     let tables = tables();
     let parallel = Command::new("lbzip2").arg("--version").output().is_ok();
+    // GNU tar matches patterns only with --wildcards; bsdtar always does and refuses the flag.
+    let version = Command::new("tar")
+        .arg("--version")
+        .output()
+        .context("running tar")?;
+    let gnu = String::from_utf8_lossy(&version.stdout).contains("GNU tar");
     for archive in ["core", "derived", "caa"] {
         let mut members: Vec<String> = tables
             .iter()
-            .filter(|t| t.archive == archive)
+            .filter(|t| t.archive == archive && !t.file.starts_with("l_"))
             .map(|t| format!("mbdump/{}", t.file))
             .collect();
         if archive == "core" {
             members.push("SCHEMA_SEQUENCE".into());
+            members.push("mbdump/l_*".into());
         }
         let file = archive_file(archive);
         eprintln!("unpacking {} tables from {file}", members.len());
@@ -245,6 +253,9 @@ pub fn extract(dump: &Path, out: &Path) -> Result<()> {
             tar.args(["-I", "lbzip2"]);
         } else {
             tar.arg("-j");
+        }
+        if gnu {
+            tar.arg("--wildcards");
         }
         let status = tar
             .arg("-xf")
@@ -255,6 +266,12 @@ pub fn extract(dump: &Path, out: &Path) -> Result<()> {
             .status()
             .context("running tar")?;
         ensure!(status.success(), "tar could not unpack {file}");
+    }
+    for t in tables.iter().filter(|t| t.file.starts_with("l_")) {
+        let path = out.join("mbdump").join(&t.file);
+        if !path.exists() {
+            std::fs::File::create(path)?;
+        }
     }
     let found = std::fs::read_to_string(out.join("SCHEMA_SEQUENCE"))?;
     ensure!(
