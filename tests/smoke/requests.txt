@@ -1,0 +1,16 @@
+# Heron's lookups on the fixture snapshot, and each error case.
+/ws/2/release/7e000000-0000-4000-8000-000000000001?fmt=json&inc=recordings+artist-credits+release-groups
+/ws/2/release/7e000000-0000-4000-8000-000000000001?fmt=json&inc=labels+recordings+isrcs+genres+release-groups
+/ws/2/artist/f1000000-0000-4000-8000-000000000002?fmt=json&inc=artist-rels
+/ws/2/artist/0a000000-0000-4000-8000-000000000001?fmt=json&inc=url-rels
+/ws/2/release/7f000000-0000-4000-8000-000000000009?fmt=json&inc=recordings+artist-credits+release-groups
+/ws/2/artist/0b000000-0000-4000-8000-000000000009?fmt=json&inc=artist-rels
+/ws/2/artist/0a000000-0000-4000-8000-000000000001
+/ws/2/artist/0a000000-0000-4000-8000-00000000000f?fmt=json
+/ws/2/artist/not-an-mbid?fmt=json
+/ws/2/artist/0a000000-0000-4000-8000-000000000001?fmt=json&inc=nonsense
+/ws/2/artist/0a000000-0000-4000-8000-000000000001?fmt=json&inc=user-tags
+/ws/2/artist/0a000000-0000-4000-8000-000000000001?fmt=json&inc=aliases
+/ws/2/label/0a000000-0000-4000-8000-000000000001?fmt=json
+/ws/2/nonsense/0a000000-0000-4000-8000-000000000001?fmt=json
+/ws/2/genre/all?fmt=json

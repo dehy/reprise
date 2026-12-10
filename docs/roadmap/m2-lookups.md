@@ -20,7 +20,7 @@ Until 2026-12-10, M2 covered every entity type with every `inc=`. The product ow
 - [ ] The corpus answers the same on Reprise and on the oracle, after normalising what may legitimately differ (key order, lists MusicBrainz calls unordered, like aliases). Every other difference is fixed or recorded in [known differences](../compatibility.md#known-differences).
 - [ ] The derived values listed in [compatibility](../compatibility.md#documents) are confirmed against the oracle, or corrected.
 - [ ] Every error case of the scope has a test that checks status and body against a recorded oracle response.
-- [ ] CI starts the server on the fixture snapshot and checks Heron's four lookups, a merged MBID and each error case.
+- [x] CI starts the server on the fixture snapshot and checks Heron's four lookups, a merged MBID and each error case (`scripts/smoke.sh`).
 - [ ] Measured on the real snapshot, on the machine shape of the reference deployment: latency p50 and p99 of Heron's four lookups, throughput, and the server's anonymous memory under load. The README's targets are confirmed or corrected.
 - [ ] `docs/architecture.md` describes the server as built.
 
