@@ -65,14 +65,23 @@ LEFT JOIN (
       'length': t.length, 'artist-credit': tac.credit,
       'recording': {'id': rec.gid::VARCHAR, 'title': rec.name, 'length': rec.length,
                     'video': rec.video, 'disambiguation': rec.comment, 'artist-credit': rac.credit,
-                    'first-release-date': rf.date}
+                    'first-release-date': rf.date, 'isrcs': coalesce(ri.v, [])}
     } ORDER BY t.position) AS v
     FROM track t
     JOIN medium mm ON mm.id = t.medium AND mm.release IN (SELECT id FROM c)
     JOIN recording rec ON rec.id = t.recording
     LEFT JOIN ac tac ON tac.id = t.artist_credit
     LEFT JOIN ac rac ON rac.id = rec.artist_credit
-    -- Same date as the recording's own document (recording.sql), for the recordings of this chunk.
+    -- ISRCs in byte order; the server removes them unless `inc=isrcs` asks for them.
+    LEFT JOIN (
+      SELECT i.recording, list(i.isrc ORDER BY i.isrc) AS v
+      FROM isrc i
+      WHERE i.recording IN (
+        SELECT t3.recording FROM track t3 JOIN medium m3 ON m3.id = t3.medium
+        WHERE m3.release IN (SELECT id FROM c))
+      GROUP BY i.recording
+    ) ri ON ri.recording = rec.id
+    -- The earliest release date of the recording, for the recordings of this chunk.
     LEFT JOIN (
       SELECT t2.recording, arg_min(e.ev.date, e.k) AS date
       FROM track t2

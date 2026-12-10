@@ -13,8 +13,8 @@ use crate::{Error, Result, io};
 
 /// Format version this code writes. A reader accepts any minor version of
 /// its own major version.
-pub const FORMAT_MAJOR: u32 = 1;
-pub const FORMAT_MINOR: u32 = 4;
+pub const FORMAT_MAJOR: u32 = 2;
+pub const FORMAT_MINOR: u32 = 0;
 pub const FILE_NAME: &str = "manifest.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,13 +211,15 @@ mod tests {
     fn refuses_an_unknown_major_version() {
         let dir = snapshot("version");
         let mut m = Manifest::write(&dir, "d", counts()).unwrap();
-        m.format = "2.0".to_owned();
-        std::fs::write(dir.join(FILE_NAME), serde_json::to_vec(&m).unwrap()).unwrap();
-        assert!(matches!(
-            Manifest::open(&dir),
-            Err(Error::UnsupportedFormat(v)) if v == "2.0"
-        ));
-        m.format = "1.7".to_owned();
+        for old_or_new in ["1.4", "3.0"] {
+            m.format = old_or_new.to_owned();
+            std::fs::write(dir.join(FILE_NAME), serde_json::to_vec(&m).unwrap()).unwrap();
+            assert!(matches!(
+                Manifest::open(&dir),
+                Err(Error::UnsupportedFormat(v)) if v == old_or_new
+            ));
+        }
+        m.format = "2.7".to_owned();
         std::fs::write(dir.join(FILE_NAME), serde_json::to_vec(&m).unwrap()).unwrap();
         assert!(Manifest::open(&dir).is_ok());
     }

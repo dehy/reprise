@@ -33,7 +33,7 @@ Until 2026-12-10, M2 covered every entity type with every `inc=`. The product ow
 
 5. **Linked entities** (done, then removed by item 6): the linked lists of `inc=` from one store per list, in MusicBrainz's order for each list, read from `musicbrainz-server` and checked against real lookups on 2026-12-10 ([lookups](../compatibility.md#lookups)). The 25 shown are read from their own documents, as the product owner chose on 2026-12-10 ([decisions](../decisions.md)). Snapshot format 1.4; the builder computes the names' sort keys in MusicBrainz's collation for the lists that sort on them. Built and tested on fixtures; their cost on the real snapshot is measured with the rest.
 
-6. **Heron's scope** (to do): remove what Heron does not ask for, from the builder, the snapshot and the server: lookups of the other 11 entity types, `genre/all`, aliases, annotations, tags and ratings, relationships other than an artist's to artists and urls, relationship levels and linked lists. Add `isrcs` on a release's recordings, and `genres` on the entities a release shows. Snapshot format 2.0. Then measure the smaller snapshot and the build on the real dump.
+6. **Heron's scope** (done, measurement to do): remove what Heron does not ask for, from the builder, the snapshot and the server: lookups of the other 11 entity types, `genre/all`, aliases, annotations, tags and ratings, relationships other than an artist's to artists and urls, relationship levels and linked lists. Add `isrcs` on a release's recordings, and `genres` on the entities a release shows. Snapshot format 2.0: the builder loads 51 tables instead of 216, and its fixture test runs in 18 s instead of 80. Then measure the smaller snapshot and the build on the real dump.
 
 ## Measurements
 

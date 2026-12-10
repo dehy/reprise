@@ -87,7 +87,7 @@ What each `inc=` adds to a release, from real lookups on 2026-12-10:
 - `recordings`: `media` as above with `track-offset` and `tracks` (`id`, `position`, `number`, `title`, `length`, `recording`), the recording with `id`, `title`, `length`, `video`, `disambiguation`, `first-release-date`.
 - `release-groups`: `release-group`, the same keys as a release-group lookup.
 - `isrcs`, with `recordings`: each recording's `isrcs`, a list of codes in byte order, `[]` when none (`musicbrainz-server` sorts them in Perl).
-- `genres`: the release's `genres`, and those of the entities nested in it, as MusicBrainz shows tags and genres at every level (real lookup of a release with `inc=tags` on 2026-12-10): its release group, labels and recordings, and the artists of its own artist credit. The artists of the release group's and the tracks' credits get none: MusicBrainz hides them for artists already named by the release's credit, and the corpus checks the rest.
+- `genres`: the release's `genres`, and those of the entities nested in it, as MusicBrainz shows tags and genres at every level (real lookup of a release with `inc=tags` on 2026-12-10): its release group, labels and recordings, and the artists of the artist credits. An artist of a nested credit (the release group's, a track's, a recording's) gets none when the release's credit already names it, nor, in a recording's credit, when its track's credit does: `musicbrainz-server` hides them, and the lookup showed none on such artists.
 
 What `genres` adds, from real lookups of every entity type on 2026-12-10:
 
