@@ -33,11 +33,11 @@
 1. **Server and `inc=` checks** (done): `reprise-server` serves the 13 lookups, merged MBIDs, `genre/all`, the errors and the headers. It accepts and refuses `inc=` values exactly as musicbrainz.org did on 2026-12-10 ([lookups](../compatibility.md#lookups)): about 80 throttled requests with an unknown MBID, since MusicBrainz checks `inc=` before the lookup. Releases answer `artist-credits`, `labels`, `media`, `recordings` and `release-groups`; recordings and release groups answer `artist-credits`. The other values answer 501 for now. The builder now adds a medium's `id`, a track's recording `first-release-date`, an artist credit's `country`, and the `artist-credit` of recordings and release groups: snapshots built by M1 lack them and must be rebuilt.
 2. **Misc `inc=` values** (done): `aliases`, `annotation`, `tags`, `genres` and `ratings`, from the alias, annotation, tag and rating tables (52 more tables, of the same layout per entity type), in one misc store per entity type ([snapshot format](../snapshot-format.md#misc-stores)). Their shapes come from real lookups of every entity type on 2026-12-10; tags and genres voted down to zero or below are left out, as musicbrainz.org does (measured on Various Artists and on an artist with a tag at zero). Snapshot format 1.1.
 3. **Random-access reads** (done): the store maps its files with `MADV_RANDOM`. The first load test showed the kernel reading 345 KB around each lookup; see [measurements](#measurements).
-4. **Relationships** (in progress): the 13 `<entity>-rels` from one relationship store per entity type ([snapshot format](../snapshot-format.md#relationship-stores)), targets embedded, in MusicBrainz's order and collation. Shapes and order from real lookups on 2026-12-10 and from reading `musicbrainz-server` ([lookups](../compatibility.md#lookups)). Snapshot format 1.2; the server refuses older snapshots with a message to rebuild them. `artist-credits` is now accepted on every entity type: it adds their artist credits to recording, release and release-group targets. Built and tested on fixtures; the real-dump measurements come next. Then `recording-level-rels`, `release-group-level-rels` and `work-level-rels`, assembled at request time.
+4. **Relationships** (in progress): the 13 `<entity>-rels` from one relationship store per entity type ([snapshot format](../snapshot-format.md#relationship-stores)), targets embedded, in MusicBrainz's order and collation. Shapes and order from real lookups on 2026-12-10 and from reading `musicbrainz-server` ([lookups](../compatibility.md#lookups)). Snapshot format 1.2; the server refuses older snapshots with a message to rebuild them. `artist-credits` is now accepted on every entity type: it adds their artist credits to recording, release and release-group targets. Measured on the real dump ([build](#build), [lookups](#relationship-lookups)): 12.4 GB more and 37 more minutes of build. MusicBrainz's dump leaves empty tables out (20 link tables), which the builder now loads as empty. Next: `recording-level-rels`, `release-group-level-rels` and `work-level-rels`, assembled at request time.
 
 ## Measurements
 
-Dump `20261205-002220`, measured on 2026-12-10 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, `reprise-build` and `reprise-server` at commit `bb8f480` (item 1), plus `MADV_RANDOM` for the second load test, then at `dc10c0f` for the misc stores. Instance deleted afterwards.
+Dump `20261205-002220`, measured on 2026-12-10 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, `reprise-build` and `reprise-server` at commit `bb8f480` (item 1), plus `MADV_RANDOM` for the second load test, then at `dc10c0f` for the misc stores, on another instance of the same type at `7da720a` for the relationships. Instances deleted afterwards.
 
 ### Build
 
@@ -47,8 +47,22 @@ Dump `20261205-002220`, measured on 2026-12-10 on a temporary Scaleway POP2-8C-3
 | `build`, all 13 entity types, at `bb8f480` | **27 min 19 s** (M1: 23 min 5 s) |
 | of which releases | 17 min 7 s |
 | `build` with the misc stores, at `dc10c0f` | **29 min 49 s** |
+| `build` with the relationship stores, at `7da720a` | **66 min 50 s**, 26 GB peak memory, 72 GB peak disk |
 
 The release documents now look up each track recording's first release date: that is most of the 4 extra minutes. The snapshot grew from 12.6 GB to **16.4 GB**, mostly in recordings (2.91 GB to 5.03 GB), which now hold their artist credit. The misc stores add 2 min 30 s and **0.73 GB** (8.0 million documents, 0.28 GB of them for recordings): **17.1 GB** in all, snapshot format 1.1. Both costs are candidates for later work: one subquery shared by recordings and releases, and artist credits stored once and referenced.
+
+The relationship stores add 37 minutes and **12.4 GB** (46.5 million documents): **28 GB** in all, snapshot format 1.2. The largest are urls (3.7 GB of documents and a 0.57 GB index for 23.9 million urls, nearly all with one relationship), recordings (3.1 GB) and artists (2.0 GB).
+
+| Relationships by source type | Relationships | Entities with any | p50 | p99 | Max |
+|---|---|---|---|---|---|
+| recording | 38.9 M | 10.7 M | 2 | 20 | 700 |
+| artist | 34.9 M | 2.5 M | 3 | 188 | 81,396 |
+| url | 27.1 M | 23.9 M | 1 | 2 | 17,325 |
+| work | 15.1 M | 2.9 M | 3 | 38 | 3,482 |
+| release | 14.1 M | 5.0 M | 2 | 15 | 363 |
+| place, label, release group, event, area, series, instrument | 9.9 M | 1.5 M | 1–8 | 10–507 | 24,133 |
+
+**Targets embedded or MBIDs only.** Same documents, written both ways for the sixteenth of each entity type whose MBID starts with `0`: with MBIDs only instead of the targets' short forms, they are **44 % of the size** compressed with zstd -3 (291 MB against 669 MB; 47 % uncompressed), so about 5.4 GB instead of 12.4 GB for the full store. But every target then costs one more lookup at request time, and a cold lookup is the expensive part (below): an artist at p99 has 188 targets, the largest 81,396. The targets stay embedded.
 
 ### Lookups
 
@@ -72,6 +86,22 @@ The release documents now look up each track recording's first release date: tha
 | recording, the same `inc=`, 64 connections | | p50 2.5 ms, p99 122 ms, 22,812/s |
 
 The misc values cost a second read and parsing the document: a quarter of the throughput on artists and recordings, an eighth on releases. Before the fix, the disk read 600 MB/s for a few hundred lookups a second: 345 KB per read. After, 4 KB per read. The fix has a cost on stores that fit in memory: read-ahead used to load them in a few large reads, so their first minute of lookups is now slower (urls: 826 a second with one connection instead of 13,469, until their pages are in memory). Under load they keep their throughput, and the stores that do not fit gain 16 to 45 times: the fix stays. Warming the indexes at start (`MADV_WILLNEED`) could recover the first minute; to measure with snapshot swaps in M3. With one connection, p99 still reaches 0.4–1 s on releases and recordings after the fix, probably reclaim stalls when the cgroup is full; to look at with the server's own memory. The server holds **40 to 83 MB** of anonymous memory after these runs.
+
+### Relationship lookups
+
+Same setup: 2 CPUs and 4 GB of memory for the server, random MBIDs from 100,000 entities of each type with at least one relationship (fewer for artists, releases and recordings: 82,477, 83,896 and 25,902 drawn by the sampling), all 13 `-rels` asked for, after dropping the page cache. Every answer was a 200.
+
+| `inc=` | Answer, mean (max) | 1 connection, after 20 s | 64 connections |
+|---|---|---|---|
+| artist, all `-rels` | 6.2 KB (530 KB) | p50 1.1 ms, p99 668 ms, 818/s | p50 6.5 ms, p99 56 ms, **9,104/s** |
+| recording, all `-rels` | 2.3 KB (53 KB) | p50 3.2 ms, p99 335 ms, 345/s | p50 3.8 ms, p99 112 ms, **12,591/s** |
+| recording, all `-rels` and `artist-credits` | 2.8 KB (29 KB) | p50 1.3 ms, p99 701 ms, 858/s | p50 3.5 ms, p99 28 ms, **18,039/s** |
+| release, all `-rels` | 2.2 KB (44 KB) | p50 2.4 ms, p99 825 ms, 359/s | p50 8.6 ms, p99 116 ms, **5,696/s** |
+| work, all `-rels` | 2.6 KB (104 KB) | p50 1.2 ms, p99 699 ms, 802/s | p50 4.1 ms, p99 42 ms, **14,410/s** |
+| url, all `-rels` | 1.1 KB (41 KB) | p50 4.5 ms, p99 695 ms, 218/s | p50 50 ms, p99 158 ms, **1,451/s** |
+| url, all `-rels`, the two url indexes read first | | | p50 2.7 ms, p99 10 ms, **23,616/s** (6,412/s in the first 30 s) |
+
+With 8 GB instead of 4, artists, urls and recordings did not change (8,753/s, 1,441/s and 10,716/s at 64 connections), so memory is not what limits them. The disk is: url lookups at 1,441 a second made about 15,000 reads a second, the volume's limit, so about ten 4 KB reads per answer. Most of them are the binary search in the two indexes (the url's and its relationships', 0.57 GB each), whose lower levels are on different pages for every lookup. Read first (0.85 s), the same lookups answer 16 times as many requests a second. All indexes together are 3.3 GB, too much to keep in a 4 GB server; finding a record in one or two reads instead (interpolation search, since MBIDs are random, or a small in-memory sample of the index) would keep the format and is the next thing to try.
 
 ### Size of the `inc=` data
 
@@ -102,5 +132,5 @@ So each group has its own store, read only when asked for, and the entity docume
 - **HTTP stack**: `axum` on `tokio`, settled in review (see [decisions](../decisions.md)). `tokio` is already used by the builder; `hyper` alone would mean writing routing, query parsing and content negotiation by hand.
 - **Where `inc=` data lives**: in separate stores per group (misc data, relationships, linked entities), read only when asked for, settled by the [measurements](#measurements).
 - **Sort order**: MusicBrainz sorts relationship targets and `genre/all` with an ICU collation (numbers by value, lowercase first). Reprise computes the same sort keys with `icu_collator` (ICU4X, from the Unicode Consortium; its data is compiled in), approved by the product owner on 2026-12-10. Byte order would put `Series 21` before `Series 9`.
-- **Relationship targets are embedded**, as the [linked-entity decision](../decisions.md) asks: a lookup with `-rels` reads one document. Storing target MBIDs only and reading each target at request time would be smaller but costs a read per relationship (81,396 for the largest artist). Both sizes and costs are measured on the real dump before the choice is final; changing it means revisiting that decision with the product owner.
+- **Relationship targets are embedded**, as the [linked-entity decision](../decisions.md) asks: a lookup with `-rels` reads one document. Storing target MBIDs only would make the relationship stores 44 % of their size (about 7 GB less, [measured](#build)) but costs one lookup per target at request time (188 for an artist at p99, 81,396 for the largest), and cold lookups are what limits the server. The decision stands.
 - **The oracle is paid**: a temporary machine running [musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker) with the dump loaded into PostgreSQL, for as long as the corpus runs. The server and the `inc=` data are built on fixtures first; the machine is created only once the corpus is ready, after the product owner's approval, like the M1 run.
