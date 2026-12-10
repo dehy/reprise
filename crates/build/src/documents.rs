@@ -12,10 +12,15 @@ use reprise_snapshot::manifest::Manifest;
 use reprise_snapshot::parse_mbid;
 use reprise_snapshot::redirects::RedirectWriter;
 use reprise_snapshot::store::{StoreWriter, train_dictionary};
+
+use crate::tables;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
 const PRELUDE: &str = include_str!("../sql/prelude.sql");
+const MISC: &str = include_str!("../sql/misc.sql");
+const RATING: &str = ", 'rating': {'votes-count': coalesce(m.rating_count, 0), 'value': CASE \
+    WHEN m.rating % 20 = 0 THEN to_json(m.rating // 20) ELSE to_json(m.rating / 20) END}";
 
 /// Every entity type, with its query. Each query selects `id` and `doc` from
 /// `c`, the chunk of the entity's table being built.
@@ -63,8 +68,18 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
     let mut counts = BTreeMap::new();
     for (entity, query) in ENTITIES {
         eprintln!("building {entity}");
-        counts.insert(entity.to_owned(), documents(db, entity, query, work, out)?);
+        counts.insert(
+            entity.to_owned(),
+            documents(db, entity, entity, query, work, out)?,
+        );
         counts.insert(format!("{entity}.redirects"), redirects(db, entity, out)?);
+        if let Some(query) = misc(entity) {
+            let name = format!("{entity}.misc");
+            counts.insert(
+                name.clone(),
+                documents(db, entity, &name, &query, work, out)?,
+            );
+        }
     }
     Manifest::write(out, id, counts)?;
     Ok(())
@@ -74,34 +89,56 @@ fn table(entity: &str) -> String {
     entity.replace('-', "_")
 }
 
-/// Builds the entity's store in 16 chunks by the first hex digit of the MBID,
-/// each sorted, so they follow each other in MBID order. One chunk is on disk
-/// at a time; the dictionary is trained on the first, a random sixteenth.
+/// The query of an entity type's aliases, annotation, tags, genres and
+/// rating (`misc.sql`), for the types that have them.
+fn misc(entity: &str) -> Option<String> {
+    let t = table(entity);
+    if !tables::ANNOTATED.contains(&t.as_str()) {
+        return None;
+    }
+    let rated = t == "release_group" || tables::RATED.contains(&t.as_str());
+    let (rating, join, has) = if rated {
+        (
+            RATING,
+            format!("LEFT JOIN {t}_meta m ON m.id = x.id"),
+            " OR m.rating_count > 0",
+        )
+    } else {
+        ("", String::new(), "")
+    };
+    Some(
+        MISC.replace("{rating_join}", &join)
+            .replace("{rating}", rating)
+            .replace("{has_rating}", has)
+            .replace("{t}", &t),
+    )
+}
+
+/// Builds the store `name` from the entity's table in 16 chunks by the first
+/// hex digit of the MBID, each sorted, so they follow each other in MBID
+/// order. One chunk is on disk at a time; the dictionary is trained on the
+/// first, a random sixteenth.
 fn documents(
     db: &duckdb::Connection,
     entity: &str,
+    name: &str,
     query: &str,
     work: &Path,
     out: &Path,
 ) -> Result<u64> {
     let mut writer: Option<StoreWriter> = None;
     for k in "0123456789abcdef".chars() {
-        let path = work.join(format!("{entity}-{k}.ndjson"));
+        let path = work.join(format!("{name}-{k}.ndjson"));
         let file = path.to_string_lossy().replace('\'', "''");
         db.execute_batch(&format!(
             "COPY (WITH c AS (SELECT * FROM {t} WHERE starts_with(gid::VARCHAR, '{k}'))\n{query}\nORDER BY id)\n\
              TO '{file}' (FORMAT json);",
             t = table(entity)
         ))
-        .with_context(|| format!("{entity} documents, chunk {k}"))?;
+        .with_context(|| format!("{name} documents, chunk {k}"))?;
         let w = match &mut writer {
             Some(w) => w,
-            None => writer.insert(StoreWriter::create(
-                out,
-                entity,
-                &dictionary(&path)?,
-                LEVEL,
-            )?),
+            None => writer.insert(StoreWriter::create(out, name, &dictionary(&path)?, LEVEL)?),
         };
         for line in BufReader::with_capacity(1 << 20, File::open(&path)?).lines() {
             let line = line?;
@@ -112,7 +149,7 @@ fn documents(
     }
     match writer {
         Some(w) => Ok(w.finish()?.documents),
-        None => bail!("{entity}: no chunk written"),
+        None => bail!("{name}: no chunk written"),
     }
 }
 
@@ -263,6 +300,36 @@ mod tests {
         assert_eq!(band["area"]["iso-3166-1-codes"], json!(["FD"]));
         assert_eq!(band["area"]["type"], Value::Null);
         assert!(band["begin-area"].get("iso-3166-1-codes").is_none());
+
+        let misc = doc(&out, "artist.misc", "0a000000-0000-4000-8000-000000000001");
+        assert_eq!(manifest.counts["artist.misc"], 2);
+        assert_eq!(misc["aliases"][0]["name"], "Backslash Band");
+        assert_eq!(misc["aliases"][0]["primary"], Value::Null);
+        assert_eq!(misc["aliases"][0]["type"], "Search hint");
+        assert_eq!(misc["aliases"][1]["name"], "Die Back\\Slash Band");
+        assert_eq!(
+            (&misc["aliases"][1]["primary"], &misc["aliases"][1]["begin"]),
+            (&json!(true), &json!("1995"))
+        );
+        assert_eq!(misc["annotation"], "Second version.\nTwo lines.");
+        assert_eq!(
+            misc["tags"],
+            json!([{"name": "polka punk", "count": 3}, {"name": "seattle", "count": 1}])
+        );
+        assert_eq!(
+            misc["genres"],
+            json!([{"id": "9e000000-0000-4000-8000-000000000001", "name": "polka punk",
+                    "disambiguation": "", "count": 3}])
+        );
+        assert_eq!(misc["rating"], json!({"votes-count": 48, "value": 4.55}));
+        let jane = doc(&out, "artist.misc", "f1000000-0000-4000-8000-000000000002");
+        assert_eq!(jane["annotation"], "");
+        assert_eq!(jane["tags"], json!([{"name": "zydeco", "count": 1}]));
+        assert_eq!(jane["genres"], json!([]));
+        assert_eq!(jane["rating"], json!({"votes-count": 0, "value": null}));
+        let song = doc(&out, "work.misc", "3a000000-0000-4000-8000-000000000001");
+        assert_eq!(song["rating"]["value"].to_string(), "5");
+        assert_eq!(manifest.counts["release.misc"], 0);
 
         let release = doc(&out, "release", "7e000000-0000-4000-8000-000000000001");
         assert_eq!(release["date"], "2019");

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
 use reprise_snapshot::{Mbid, format_mbid};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 const RELS: [&str; 13] = [
     "area-rels",
@@ -120,8 +120,28 @@ const STATUSES: [&str; 6] = [
     "cancelled",
 ];
 
-/// The `inc=` values whose data the snapshot holds today. The others are
-/// valid but answer 501 until the builder makes their data.
+/// `inc=` values read from an entity's misc store, with their key.
+const MISC: [(&str, &str); 5] = [
+    ("aliases", "aliases"),
+    ("annotation", "annotation"),
+    ("genres", "genres"),
+    ("ratings", "rating"),
+    ("tags", "tags"),
+];
+
+/// Entity types that can be rated: `inc=ratings` adds `rating` to them only.
+const RATED: [&str; 7] = [
+    "artist",
+    "event",
+    "label",
+    "place",
+    "recording",
+    "release-group",
+    "work",
+];
+
+/// The `inc=` values whose data the snapshot holds today, besides `MISC`.
+/// The others are valid but answer 501 until the builder makes their data.
 const SUPPORTED: [(&str, &str); 3] = [
     ("recording", "artist-credits"),
     (
@@ -212,7 +232,10 @@ pub fn parse(entity: &str, params: &[(String, String)]) -> Result<BTreeSet<Strin
             return Err(bad(format!("{v} is not a recognized {what}.")));
         }
     }
-    if let Some(inc) = incs.iter().find(|i| !listed(&SUPPORTED, entity, i)) {
+    if let Some(inc) = incs
+        .iter()
+        .find(|i| !MISC.iter().any(|(m, _)| m == *i) && !listed(&SUPPORTED, entity, i))
+    {
         return Err((
             StatusCode::NOT_IMPLEMENTED,
             format!("inc={inc} is not available on Reprise yet."),
@@ -221,11 +244,24 @@ pub fn parse(entity: &str, params: &[(String, String)]) -> Result<BTreeSet<Strin
     Ok(incs.into_iter().map(str::to_owned).collect())
 }
 
+/// Whether the request asks for data in the entity's misc store.
+pub fn wants_misc(incs: &BTreeSet<String>) -> bool {
+    MISC.iter().any(|(inc, _)| incs.contains(*inc))
+}
+
 /// The response body: the stored document with its `id`, without the keys of
-/// the `inc=` values the request did not ask for.
-pub fn render(entity: &str, id: &Mbid, doc: &[u8], incs: &BTreeSet<String>) -> Vec<u8> {
+/// the `inc=` values the request did not ask for, and with those of the misc
+/// document it asked for.
+pub fn render(
+    entity: &str,
+    id: &Mbid,
+    doc: &[u8],
+    misc: Option<&[u8]>,
+    incs: &BTreeSet<String>,
+) -> Vec<u8> {
     let id = format_mbid(id);
-    if !matches!(entity, "recording" | "release" | "release-group") {
+    let trimmed = matches!(entity, "recording" | "release" | "release-group");
+    if !trimmed && !wants_misc(incs) {
         // Documents are JSON objects: put the id first without parsing them.
         let Some(rest) = doc.strip_prefix(b"{") else {
             return doc.to_vec();
@@ -238,6 +274,30 @@ pub fn render(entity: &str, id: &Mbid, doc: &[u8], incs: &BTreeSet<String>) -> V
     let Ok(Value::Object(mut doc)) = serde_json::from_slice::<Value>(doc) else {
         return doc.to_vec();
     };
+    trim(entity, &mut doc, incs);
+    let mut misc = match misc.map(serde_json::from_slice::<Value>) {
+        Some(Ok(Value::Object(misc))) => misc,
+        _ => Map::new(),
+    };
+    for (inc, key) in MISC {
+        if !incs.contains(inc) || (key == "rating" && !RATED.contains(&entity)) {
+            continue;
+        }
+        // An entity without any misc data has no misc document.
+        let empty = match key {
+            "annotation" => Value::Null,
+            "rating" => json!({"votes-count": 0, "value": null}),
+            _ => json!([]),
+        };
+        doc.insert(key.to_owned(), misc.remove(key).unwrap_or(empty));
+    }
+    doc.insert("id".to_owned(), Value::String(id));
+    serde_json::to_vec(&doc).unwrap_or_default()
+}
+
+/// Removes from a recording, release or release-group document the keys of
+/// the `inc=` values the request did not ask for.
+fn trim(entity: &str, doc: &mut Map<String, Value>, incs: &BTreeSet<String>) {
     let has = |i: &str| incs.contains(i);
     if !has("artist-credits") {
         doc.remove("artist-credit");
@@ -246,8 +306,7 @@ pub fn render(entity: &str, id: &Mbid, doc: &[u8], incs: &BTreeSet<String>) -> V
         }
     }
     if entity != "release" {
-        doc.insert("id".to_owned(), Value::String(id));
-        return serde_json::to_vec(&doc).unwrap_or_default();
+        return;
     }
     if !has("labels") {
         doc.remove("label-info");
@@ -276,6 +335,4 @@ pub fn render(entity: &str, id: &Mbid, doc: &[u8], incs: &BTreeSet<String>) -> V
             }
         }
     }
-    doc.insert("id".to_owned(), Value::String(id));
-    serde_json::to_vec(&doc).unwrap_or_default()
 }

@@ -102,6 +102,16 @@ What each `inc=` adds to a release, from real lookups on 2026-12-10:
 - `recordings`: `media` as above with `track-offset` and `tracks` (`id`, `position`, `number`, `title`, `length`, `recording`), the recording with `id`, `title`, `length`, `video`, `disambiguation`, `first-release-date`.
 - `release-groups`: `release-group`, the same keys as a release-group lookup.
 
+What `aliases`, `annotation`, `tags`, `genres` and `ratings` add, from real lookups of every entity type on 2026-12-10:
+
+- `aliases`: a list, each with `name`, `sort-name`, `locale`, `type`, `type-id`, `primary`, `begin`, `end`, `ended`. `primary` is `true` or `false` for an alias with a locale, `null` without one. Reprise orders them by name; MusicBrainz's order is checked against the oracle, as the list is unordered in its schema.
+- `annotation`: the text of the latest annotation, `null` when there never was one, `""` when the last edit emptied it.
+- `tags`: `name` and `count`, sorted by name. Tags voted down to zero or below are left out (Various Artists has 53 of them in the dump, and none in its answer).
+- `genres`: the tags whose name is a genre's name, with the genre's `id`, `name` and `disambiguation`, and the tag's `count`, sorted by name; the same tags are left out.
+- `ratings`: `rating`, `{"votes-count": n, "value": v}`, the stored rating divided by 20 (91 gives 4.55), `{"votes-count": 0, "value": null}` without votes. Only artists, events, labels, places, recordings, release groups and works have it: on an area or a release, `inc=ratings` is accepted and adds nothing.
+
+These keys appear only when their `inc=` value is asked for. MusicBrainz sorts names with its own collation; Reprise sorts the UTF-8 bytes, to be compared with the oracle.
+
 `/ws/2/genre/all` lists every genre by name, 25 per page by default: `limit=0` also means 25, and a `limit` above 100 means 100. A page past the end is empty and reports the offset as `genre-count`. `fmt=txt` (or `Accept: text/plain`) gives every name, one per line with no final newline, and ignores `limit` and `offset`.
 
 ## Errors
@@ -153,4 +163,4 @@ Each entry: the request, what MusicBrainz returns, what Reprise returns, and why
 | Request | MusicBrainz | Reprise | Why |
 |---|---|---|---|
 | Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | XML comes in [M4](roadmap/README.md). Until then, clients must ask for JSON. |
-| An `inc=` value whose data the snapshot does not hold yet | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |
+| An `inc=` value whose data the snapshot does not hold yet: relationships, linked entities (`releases`, `recordings`… on another entity type than release) and their switches | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |

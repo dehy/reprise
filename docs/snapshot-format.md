@@ -2,7 +2,7 @@
 
 How Reprise answers a lookup in a tenth of a millisecond: the work is done once, when the snapshot is built, and a request only reads what was prepared for it.
 
-> **Status.** The document store, redirects and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Browse indexes, secondary keys and search are planned and described at the end.
+> **Status.** The document store, redirects, misc stores and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Browse indexes, secondary keys and search are planned and described at the end.
 
 ## The idea: answer from prepared documents
 
@@ -56,6 +56,7 @@ document i = docs[end(i-1) … end(i)]                  (example values)
 | **One zstd frame per document** | Each document decompresses on its own, so a lookup never reads its neighbours. |
 | **One dictionary per entity type** | A single small document compresses poorly: the compressor has seen nothing like it before. A dictionary trained on 100,000 documents of the same type gives it that knowledge: releases shrink from 9.7 GB to 6.9 GB, artists from 1.0 GB to 0.44 GB. |
 | **Memory-mapped files** | The kernel's page cache is the only cache. The process itself holds 8 MB with one thread, 26 MB with eight: the files' pages are shared, cached when there is memory and dropped when there is not. |
+| **Random-access advice** | The files are mapped with `MADV_RANDOM`, so the kernel reads only the pages a lookup touches. Without it, it read 345 KB around each one; with 4 GB of memory, release lookups fell from 10,900 to 660 a second ([M2 measurements](roadmap/m2-lookups.md#measurements)). |
 | **Immutable files** | No locks, no journal, no write path: any number of threads read at once. A new dump is a new directory, swapped in whole. |
 
 ### Integrity
@@ -70,13 +71,29 @@ When MusicBrainz merges two entities, the MBID of the one that disappears keeps 
 
 The server (from M2) will search the documents first and, on a miss, the redirects, with the same binary search, then read the current entity's document. MusicBrainz points every redirect at the entity that survived, so there is never a chain to follow.
 
+## Misc stores
+
+`<entity>.misc` holds what `inc=aliases`, `annotation`, `tags`, `genres` and `ratings` add to a lookup: a document store like the entity's own, with the same MBIDs, read only when one of those values is asked for. Every entity type has one except genres (a genre lookup ignores `inc=`) and urls (none of these values applies).
+
+```json
+{"aliases": [{"name": "…", "sort-name": "…", "locale": "de", "type": "Artist name", "type-id": "…",
+              "primary": true, "begin": null, "end": null, "ended": false}],
+ "annotation": "…", "tags": [{"name": "rock", "count": 3}],
+ "genres": [{"id": "…", "name": "rock", "disambiguation": "", "count": 3}],
+ "rating": {"votes-count": 48, "value": 4.55}}
+```
+
+Only entities with at least one alias, annotation, positive tag or vote have a document; the server answers the others with the empty values (`[]`, `null`, `{"votes-count": 0, "value": null}`). `rating` exists only for the entity types MusicBrainz lets users rate: artist, event, label, place, recording, release group and work.
+
+They are stores of their own, not keys of the entity's document, so a lookup without these values reads and decompresses no more than before, and the server can put the `id` in front of the stored bytes without parsing them. On the 2026-12-05 dump they are 2.5 GB of JSON before compression ([measurements](roadmap/m2-lookups.md#measurements)).
+
 ## Manifest
 
 `manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
 
 ```json
 {
-  "format": "1.0",
+  "format": "1.1",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -93,6 +110,8 @@ The server (from M2) will search the documents first and, on a miss, the redirec
 | **SHA-256** | Once, after a download | A file's content differs from the manifest. |
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
+
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores. A server that serves `inc=` misc values cannot open a 1.0 snapshot: it is missing their files.
 
 ## Measured against SQLite
 

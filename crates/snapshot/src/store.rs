@@ -126,7 +126,12 @@ fn map(p: &Path) -> Result<Mmap> {
     let file = io(p, File::open(p))?;
     // SAFETY: snapshot files are immutable once written; nothing modifies
     // them while a server has them mapped (a new snapshot is a new directory).
-    io(p, unsafe { Mmap::map(&file) })
+    let map = io(p, unsafe { Mmap::map(&file) })?;
+    // Lookups land at random: read-ahead around each one fills the page
+    // cache with pages nobody asked for (measured in M2: 345 KB per read).
+    #[cfg(unix)]
+    io(p, map.advise(memmap2::Advice::Random))?;
+    Ok(map)
 }
 
 impl Store {

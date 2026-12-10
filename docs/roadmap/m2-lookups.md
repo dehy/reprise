@@ -31,7 +31,56 @@
 ## Progress
 
 1. **Server and `inc=` checks** (done): `reprise-server` serves the 13 lookups, merged MBIDs, `genre/all`, the errors and the headers. It accepts and refuses `inc=` values exactly as musicbrainz.org did on 2026-12-10 ([lookups](../compatibility.md#lookups)): about 80 throttled requests with an unknown MBID, since MusicBrainz checks `inc=` before the lookup. Releases answer `artist-credits`, `labels`, `media`, `recordings` and `release-groups`; recordings and release groups answer `artist-credits`. The other values answer 501 for now. The builder now adds a medium's `id`, a track's recording `first-release-date`, an artist credit's `country`, and the `artist-credit` of recordings and release groups: snapshots built by M1 lack them and must be rebuilt.
-2. **`inc=` tables** (in progress): the builder loads the alias, annotation, tag and rating tables of every entity type that has them (52 more tables, all of the same layout per entity type). Where their data goes in the snapshot is decided by the measurements below.
+2. **Misc `inc=` values** (done): `aliases`, `annotation`, `tags`, `genres` and `ratings`, from the alias, annotation, tag and rating tables (52 more tables, of the same layout per entity type), in one misc store per entity type ([snapshot format](../snapshot-format.md#misc-stores)). Their shapes come from real lookups of every entity type on 2026-12-10; tags and genres voted down to zero or below are left out, as musicbrainz.org does (measured on Various Artists and on an artist with a tag at zero). Snapshot format 1.1.
+3. **Random-access reads** (done): the store maps its files with `MADV_RANDOM`. The first load test showed the kernel reading 345 KB around each lookup; see [measurements](#measurements).
+
+## Measurements
+
+Dump `20261205-002220`, measured on 2026-12-10 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, `reprise-build` and `reprise-server` at commit `bb8f480` (item 1), plus `MADV_RANDOM` for the second load test. Instance deleted afterwards.
+
+### Build
+
+| Step | Time |
+|---|---|
+| `fetch` (the mirror was slower than for M1) | 21 min 15 s |
+| `build`, all 13 entity types | **27 min 19 s** (M1: 23 min 5 s) |
+| of which releases | 17 min 7 s |
+
+The release documents now look up each track recording's first release date: that is most of the 4 extra minutes. The snapshot grew from 12.6 GB to **16 GB**, mostly in recordings (2.91 GB to 5.03 GB), which now hold their artist credit. Both costs are candidates for later work: one subquery shared by recordings and releases, and artist credits stored once and referenced.
+
+### Lookups
+
+`reprise-server` limited to 2 CPUs and 4 GB of memory, page cache included (a cgroup), like the [reference deployment](../hosting.md#reference-deployment); `wrk` on the other 6 CPUs, random MBIDs from 100,000 per entity type, after dropping the page cache. Every answer was a 200.
+
+| Entity, test | Before `MADV_RANDOM` | After |
+|---|---|---|
+| release, 1 connection, first 20 s | p50 6.5 ms, p99 92 ms, 182/s | p50 1.5 ms, 607/s |
+| release, 1 connection, next 30 s | p50 4.6 ms, p99 141 ms, 252/s | p50 0.73 ms, 1,006/s |
+| release, 64 connections | p50 104 ms, p99 819 ms, **661/s** | p50 5.7 ms, p99 46 ms, **10,887/s** |
+| release with `inc=artist-credits+labels+recordings+release-groups`, 64 connections | p50 103 ms, p99 797 ms, 653/s | p50 6.1 ms, p99 99 ms, 10,293/s |
+| recording, 64 connections | p50 99 ms, p99 707 ms, 651/s | p50 1.9 ms, p99 42 ms, **29,805/s** |
+| artist, work, url, label, 1 connection | p50 65 µs, p99 under 0.7 ms (10 ms for urls just after the cache drop), 13,300–13,900/s | |
+| artist, work, url, label, 64 connections | p50 1.4 ms, p99 2.8 ms, **43,000–45,000/s** | |
+
+Before the fix, the disk read 600 MB/s for a few hundred lookups a second: 345 KB per read. After, 4 KB per read. Artists, works, urls and labels were fast before it: their stores fit in the 4 GB. With one connection, p99 still reaches 0.4–1 s on releases and recordings after the fix, probably reclaim stalls when the cgroup is full; to look at with the server's own memory. The server holds **40 to 83 MB** of anonymous memory after these runs.
+
+### Size of the `inc=` data
+
+Measured in DuckDB on the dump's tables: per entity, the number of items and an approximate JSON size (relationship targets as `id`, `name` and `disambiguation`, so their bytes are a lower bound).
+
+| Data | JSON in all | Entities with any | Largest for one entity |
+|---|---|---|---|
+| aliases | 0.39 GB | 1.4 million | 359 aliases (an artist) |
+| annotation | 0.36 GB | 1.3 million | 236 KB (a release group) |
+| tags (before leaving out non-positive ones) | 0.51 GB | 5.2 million | 2,405 tags (a label) |
+| genres | 1.22 GB | 4.7 million | 115 genres (an artist) |
+| ratings | | 1.3 million with votes | |
+| relationships, from both ends | **53 GB** | 46 million | an artist with 81,396 (39 MB) |
+| `recording-level-rels` of a release, if stored per release | 53 GB | 2.6 million | 44,806 (17.8 MB) |
+| `work-level-rels` of a release, if stored per release | 500 GB | 2.0 million | 199,010 (82 MB) |
+| linked entities, as MBIDs (16 bytes each) | 3.2 GB | | a label with 554,768 releases; an artist with 228,418 recordings |
+
+So each group has its own store, read only when asked for, and the entity documents stay as they are: relationships alone are 53 GB of JSON, against 16 GB for the whole snapshot compressed, and the misc data, small per entity, would make every lookup read and parse more for values most requests do not ask for. Recording- and work-level relationships are assembled when asked for, from the recording and work relationships, never stored per release. Linked entities need the full lists, since `type=` and `status=` filter them before the 25 are taken.
 
 ## Not in M2
 
@@ -42,5 +91,5 @@
 ## Choices
 
 - **HTTP stack**: `axum` on `tokio`, settled in review (see [decisions](../decisions.md)). `tokio` is already used by the builder; `hyper` alone would mean writing routing, query parsing and content negotiation by hand.
-- **Where `inc=` data lives**: in each entity's document, which the server trims to what was asked for, or in separate stores per group (relationships, aliases and tags, linked entities), read only when asked for. Separate stores keep the common lookup small: some entities have thousands of relationships. To decide by measuring both on the real dump, as in M1.
+- **Where `inc=` data lives**: in separate stores per group (misc data, relationships, linked entities), read only when asked for, settled by the [measurements](#measurements).
 - **The oracle is paid**: a temporary machine running [musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker) with the dump loaded into PostgreSQL, for as long as the corpus runs. The server and the `inc=` data are built on fixtures first; the machine is created only once the corpus is ready, after the product owner's approval, like the M1 run.

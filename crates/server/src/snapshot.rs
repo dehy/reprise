@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The open snapshot: one store and one redirect table per entity type.
+//! The open snapshot: per entity type, a store of documents, a redirect
+//! table and, for most types, a store of `inc=` misc data.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,6 +17,14 @@ use crate::inc::ENTITIES;
 struct Entity {
     store: Store,
     redirects: Redirects,
+    /// Aliases, annotation, tags, genres and rating; none on genres and urls.
+    misc: Option<Store>,
+}
+
+pub struct Found {
+    pub id: Mbid,
+    pub doc: Vec<u8>,
+    pub misc: Option<Vec<u8>>,
 }
 
 pub struct Genre {
@@ -38,9 +47,13 @@ impl Snapshot {
         let manifest = Manifest::open(dir)?;
         let mut entities = BTreeMap::new();
         for (name, _) in ENTITIES {
+            let misc = !matches!(name, "genre" | "url");
             let entity = Entity {
                 store: Store::open(dir, name)?,
                 redirects: Redirects::open(dir, name)?,
+                misc: misc
+                    .then(|| Store::open(dir, &format!("{name}.misc")))
+                    .transpose()?,
             };
             entities.insert(name, entity);
         }
@@ -53,12 +66,19 @@ impl Snapshot {
     }
 
     /// The document of `id`, following a redirect if the entity was merged,
-    /// with the MBID it is stored under.
-    pub fn lookup(&self, entity: &str, id: &Mbid) -> Result<Option<(Mbid, Vec<u8>)>> {
+    /// with the MBID it is stored under and, if `misc`, its misc document
+    /// (none when it has no aliases, annotation, tags, genres or rating).
+    pub fn lookup(&self, entity: &str, id: &Mbid, misc: bool) -> Result<Option<Found>> {
         let e = &self.entities[entity];
-        let mut reader = e.store.reader()?;
         let id = e.redirects.get(id).unwrap_or(*id);
-        Ok(reader.get(&id)?.map(|doc| (id, doc)))
+        let Some(doc) = e.store.reader()?.get(&id)? else {
+            return Ok(None);
+        };
+        let misc = match (&e.misc, misc) {
+            (Some(store), true) => store.reader()?.get(&id)?,
+            _ => None,
+        };
+        Ok(Some(Found { id, doc, misc }))
     }
 }
 

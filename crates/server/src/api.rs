@@ -166,9 +166,13 @@ async fn lookup_reply(
     let s = Arc::clone(snapshot);
     let e = entity.clone();
     // Reads fault pages in from disk: keep them off the async workers.
-    let found = tokio::task::spawn_blocking(move || s.lookup(&e, &id)).await;
+    let misc = inc::wants_misc(&incs);
+    let found = tokio::task::spawn_blocking(move || s.lookup(&e, &id, misc)).await;
     match found {
-        Ok(Ok(Some((id, doc)))) => Ok(Reply::ok(JSON, inc::render(&entity, &id, &doc, &incs))),
+        Ok(Ok(Some(f))) => Ok(Reply::ok(
+            JSON,
+            inc::render(&entity, &f.id, &f.doc, f.misc.as_deref(), &incs),
+        )),
         Ok(Ok(None)) => Err(Reply::error(StatusCode::NOT_FOUND, "Not Found")),
         Ok(Err(e)) => {
             eprintln!("{entity} lookup: {e:#}");
@@ -274,8 +278,8 @@ mod tests {
     const RELEASE: &str = "33333333-3333-4333-8333-333333333333";
     const UNKNOWN: &str = "3f2c4b1e-6c4a-4b8e-9b9e-1c2d3e4f5a6b";
 
-    /// A snapshot with one artist (and a merged MBID pointing to it), one
-    /// release and three genres.
+    /// A snapshot with one artist (and a merged MBID pointing to it) with
+    /// misc data, one release and three genres.
     fn snapshot() -> Arc<Snapshot> {
         static SNAPSHOT: std::sync::OnceLock<Arc<Snapshot>> = std::sync::OnceLock::new();
         Arc::clone(SNAPSHOT.get_or_init(build))
@@ -313,6 +317,14 @@ mod tests {
                 w.add(parse_mbid(&id).unwrap(), doc.as_bytes()).unwrap();
             }
             w.finish().unwrap();
+            if !matches!(entity, "genre" | "url") {
+                let mut w = StoreWriter::create(&dir, &format!("{entity}.misc"), &[], 3).unwrap();
+                if entity == "artist" {
+                    let misc = r#"{"aliases":[{"name":"B"}],"annotation":"Note","tags":[{"name":"rock","count":2}],"genres":[],"rating":{"votes-count":3,"value":4.5}}"#;
+                    w.add(parse_mbid(ARTIST).unwrap(), misc.as_bytes()).unwrap();
+                }
+                w.finish().unwrap();
+            }
             let mut r = RedirectWriter::create(&dir, entity).unwrap();
             if entity == "artist" {
                 r.add(parse_mbid(MERGED).unwrap(), parse_mbid(ARTIST).unwrap())
@@ -360,6 +372,33 @@ mod tests {
             get(&format!("/ws/2/artist/{upper}"), Some("application/json")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json(&body)["id"], ARTIST);
+    }
+
+    #[tokio::test]
+    async fn adds_the_misc_data_asked_for() {
+        let (status, _, body) = get(
+            &format!("/ws/2/artist/{MERGED}?fmt=json&inc=aliases+tags+ratings"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json(&body),
+            serde_json::json!({"id": ARTIST, "name": "A", "aliases": [{"name": "B"}],
+                "tags": [{"name": "rock", "count": 2}], "rating": {"votes-count": 3, "value": 4.5}})
+        );
+        // No misc document: the empty values; a release has no rating.
+        let (status, _, body) = get(
+            &format!("/ws/2/release/{RELEASE}?fmt=json&inc=annotation+genres+ratings"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let release = json(&body);
+        assert_eq!(release["annotation"], serde_json::Value::Null);
+        assert_eq!(release["genres"], serde_json::json!([]));
+        assert!(release.get("rating").is_none());
+        assert!(release.get("media").is_none());
     }
 
     #[tokio::test]
@@ -474,7 +513,7 @@ mod tests {
             "A"
         );
         // Valid, but its data is not built yet; and with media, needs releases.
-        let (status, _, _) = get(&uri("aliases"), None).await;
+        let (status, _, _) = get(&uri("release-rels"), None).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         let (status, _, _) = get(
             &format!("/ws/2/artist/{ARTIST}?fmt=json&inc=releases+media"),
