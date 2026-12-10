@@ -4,14 +4,14 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use reprise_snapshot::manifest::Manifest;
-use reprise_snapshot::parse_mbid;
 use reprise_snapshot::redirects::RedirectWriter;
 use reprise_snapshot::store::{StoreWriter, train_dictionary};
+use reprise_snapshot::{collation, parse_mbid};
 
 use crate::tables;
 use serde::Deserialize;
@@ -19,6 +19,8 @@ use serde_json::value::RawValue;
 
 const PRELUDE: &str = include_str!("../sql/prelude.sql");
 const MISC: &str = include_str!("../sql/misc.sql");
+const RELATIONS: &str = include_str!("../sql/relations.sql");
+const RELS: &str = include_str!("../sql/rels.sql");
 const RATING: &str = ", 'rating': {'votes-count': coalesce(m.rating_count, 0), 'value': CASE \
     WHEN m.rating % 20 = 0 THEN to_json(m.rating // 20) ELSE to_json(m.rating / 20) END}";
 
@@ -65,6 +67,8 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
         out.display()
     );
     db.execute_batch(PRELUDE).context("prelude")?;
+    eprintln!("preparing relationships");
+    relations(db, work)?;
     let mut counts = BTreeMap::new();
     for (entity, query) in ENTITIES {
         eprintln!("building {entity}");
@@ -80,8 +84,99 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
                 documents(db, entity, &name, &query, work, out)?,
             );
         }
+        // A genre lookup ignores `inc=`.
+        if entity != "genre" {
+            let name = format!("{entity}.rels");
+            let query = RELS.replace("{t}", &table(entity));
+            counts.insert(
+                name.clone(),
+                documents(db, entity, &name, &query, work, out)?,
+            );
+        }
     }
     Manifest::write(out, id, counts)?;
+    Ok(())
+}
+
+/// Prepares what the relationship documents are built from: `rel`, every
+/// relationship seen from each of its ends; the targets' short forms
+/// (`relations.sql`); and `target_key`, their MusicBrainz sort keys.
+fn relations(db: &duckdb::Connection, work: &Path) -> Result<()> {
+    let mut rel = Vec::new();
+    for (i, a) in tables::RELATABLE.iter().enumerate() {
+        for b in &tables::RELATABLE[i..] {
+            // Between two entities of the same type, MusicBrainz orders by
+            // the first end's name, from both ends.
+            let (ord0, ord1) = if a == b {
+                ("entity0", "entity0")
+            } else {
+                ("entity1", "entity0")
+            };
+            let from = format!("FROM l_{a}_{b}");
+            if *a != "genre" {
+                rel.push(format!(
+                    "SELECT '{a}', entity0, '{b}', entity1, {ord0}, link, 'forward', link_order, \
+                     entity0_credit, entity1_credit, id {from}"
+                ));
+            }
+            if *b != "genre" {
+                rel.push(format!(
+                    "SELECT '{b}', entity1, '{a}', entity0, {ord1}, link, 'backward', link_order, \
+                     entity1_credit, entity0_credit, id {from}"
+                ));
+            }
+        }
+    }
+    db.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE rel (st VARCHAR, src INTEGER, tt VARCHAR, tgt INTEGER, ord INTEGER, \
+         link INTEGER, dir VARCHAR, link_order INTEGER, sc VARCHAR, tc VARCHAR, id INTEGER);\n\
+         INSERT INTO rel {};",
+        rel.join("\nUNION ALL ")
+    ))
+    .context("relationships")?;
+    db.execute_batch(RELATIONS)
+        .context("relationship targets")?;
+    // These targets are their lookup documents, with their id.
+    for (entity, query) in ENTITIES {
+        let t = table(entity);
+        let name = match t.as_str() {
+            "url" => "url",
+            "event" | "genre" | "instrument" | "series" | "work" => "name",
+            _ => continue,
+        };
+        db.execute_batch(&format!(
+            "INSERT INTO target SELECT '{t}', e.id, e.{name}, \
+               ('{{\"id\":' || to_json(q.id)::VARCHAR || ',' || substr(q.doc::VARCHAR, 2))::JSON \
+             FROM (WITH c AS (SELECT * FROM {t} WHERE id IN (SELECT id FROM need WHERE tt = '{t}'))\n\
+                   {query}) q \
+             JOIN {t} e ON e.gid::VARCHAR = q.id;"
+        ))
+        .with_context(|| format!("{t} relationship targets"))?;
+    }
+    // Sort keys as hex text, which sorts like the bytes. A url sorts by its
+    // address, in byte order.
+    let path = work.join("target_key.csv");
+    {
+        let mut file = std::io::BufWriter::new(File::create(&path)?);
+        let mut stmt = db.prepare("SELECT tt, id, name FROM target WHERE tt <> 'url'")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let (tt, id, name): (String, i32, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            let key: String = collation::sort_key(&name)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            writeln!(file, "{tt},{id},{key}")?;
+        }
+        file.flush()?;
+    }
+    let file = path.to_string_lossy().replace('\'', "''");
+    db.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE target_key AS SELECT * FROM read_csv('{file}', header = false, \
+         columns = {{'tt': 'VARCHAR', 'id': 'INTEGER', 'k': 'VARCHAR'}});"
+    ))
+    .context("relationship sort keys")?;
+    std::fs::remove_file(&path)?;
     Ok(())
 }
 
@@ -339,6 +434,82 @@ mod tests {
         assert_eq!(song["rating"]["value"].to_string(), "5");
         assert_eq!(song["annotation"], Value::Null);
         assert_eq!(manifest.counts["release.misc"], 0);
+
+        let rels = doc(&out, "artist.rels", "0a000000-0000-4000-8000-000000000001");
+        let rels = rels.as_array().unwrap();
+        let summary: Vec<(&str, &str)> = rels
+            .iter()
+            .map(|r| {
+                let tt = r["target-type"].as_str().unwrap();
+                let t = &r[tt];
+                (
+                    tt,
+                    t["name"]
+                        .as_str()
+                        .or(t["title"].as_str())
+                        .or(t["resource"].as_str())
+                        .unwrap(),
+                )
+            })
+            .collect();
+        // By target type, then dated before undated, then by name.
+        assert_eq!(
+            summary,
+            [
+                ("artist", "Jane Doe"),
+                ("recording", "Song Two"),
+                ("recording", "Song One"),
+                ("recording", "Song Two"),
+                ("url", "https://example.org/back-slash-band"),
+                ("work", "Song One"),
+            ]
+        );
+        assert_eq!(
+            rels[0],
+            json!({"type": "member of band", "type-id": "17000000-0000-4000-8000-000000000001",
+                   "direction": "backward", "begin": "1991", "end": "1999", "ended": true,
+                   "attributes": [], "attribute-values": {}, "attribute-ids": {},
+                   "source-credit": "", "target-credit": "", "target-type": "artist",
+                   "artist": {"id": "f1000000-0000-4000-8000-000000000002", "name": "Jane Doe",
+                              "sort-name": "Doe, Jane", "disambiguation": "singer", "type": "Person",
+                              "type-id": "a7000001-0000-4000-8000-000000000001", "country": null}})
+        );
+        // A creditable attribute: `attribute-credits`, and the recording's artist credit kept.
+        assert_eq!(rels[3]["attributes"], json!(["banjolin"]));
+        assert_eq!(
+            rels[3]["attribute-ids"],
+            json!({"banjolin": "1e000000-0000-4000-8000-000000000001"})
+        );
+        assert_eq!(
+            rels[3]["attribute-credits"],
+            json!({"banjolin": "mandolin-banjo"})
+        );
+        assert_eq!(rels[3]["source-credit"], "Jane");
+        assert!(rels[3]["recording"]["artist-credit"].is_array());
+        assert!(rels[1].get("attribute-credits").is_none());
+        assert_eq!(rels[4]["target-credit"], "homepage");
+        assert_eq!(
+            rels[5]["work"]["id"],
+            "3a000000-0000-4000-8000-000000000001"
+        );
+        let jane = doc(&out, "artist.rels", "f1000000-0000-4000-8000-000000000002");
+        assert_eq!(jane[0]["direction"], "forward");
+        assert_eq!(jane[0]["artist"]["name"], "The Back\\Slash Band");
+        let rg = doc(
+            &out,
+            "release-group.rels",
+            "6e000000-0000-4000-8000-000000000001",
+        );
+        assert_eq!(
+            (&rg[0]["ordering-key"], &rg[0]["attribute-values"]),
+            (&json!(7), &json!({"number": "7"}))
+        );
+        assert_eq!(rg[0]["series"]["name"], "Freedonian Hits");
+        let series = doc(&out, "series.rels", "5a000000-0000-4000-8000-000000000001");
+        assert_eq!(series[0]["direction"], "backward");
+        assert_eq!(series[0]["release_group"]["title"], "First Album");
+        assert_eq!(manifest.counts["release.rels"], 0);
+        assert!(!manifest.counts.contains_key("genre.rels"));
 
         let release = doc(&out, "release", "7e000000-0000-4000-8000-000000000001");
         assert_eq!(release["date"], "2019");

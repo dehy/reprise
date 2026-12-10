@@ -103,11 +103,29 @@ pub const ANNOTATED: [&str; 11] = [
     "work",
 ];
 
+/// Entity types relationships can link, as their tables are named: a pair of
+/// them `a` ≤ `b` has its relationships in `l_a_b`.
+pub const RELATABLE: [&str; 13] = [
+    "area",
+    "artist",
+    "event",
+    "genre",
+    "instrument",
+    "label",
+    "place",
+    "recording",
+    "release",
+    "release_group",
+    "series",
+    "url",
+    "work",
+];
+
 /// Entity types with ratings, besides release groups (`release_group_meta`).
 pub const RATED: [&str; 6] = ["artist", "event", "label", "place", "recording", "work"];
 
-/// The tables that have the same layout for each entity type, in the
-/// format of `TABLES`.
+/// The tables that have the same layout for each entity type, and the
+/// relationship tables, in the format of `TABLES`.
 fn per_entity() -> String {
     let mut spec = String::from(
         "derived annotation id:i editor:i text changelog created\nderived tag id:i name ref_count:i\n",
@@ -129,6 +147,24 @@ fn per_entity() -> String {
             ""
         };
         spec += &format!("derived {e}_meta id:i rating:s rating_count:i{extra}\n");
+    }
+    spec += "core link id:i link_type:i begin_date_year:s begin_date_month:s begin_date_day:s \
+             end_date_year:s end_date_month:s end_date_day:s attribute_count:i created ended:b\n\
+             core link_type id:i parent:i child_order:i gid:u entity_type0 entity_type1 name description \
+             link_phrase reverse_link_phrase long_link_phrase last_updated is_deprecated:b has_dates:b \
+             entity0_cardinality:s entity1_cardinality:s\n\
+             core link_attribute_type id:i parent:i root:i child_order:i gid:u name description last_updated\n\
+             core link_attribute link:i attribute_type:i created\n\
+             core link_attribute_credit link:i attribute_type:i credited_as\n\
+             core link_creditable_attribute_type attribute_type:i\n\
+             core link_attribute_text_value link:i attribute_type:i text_value\n";
+    for (i, a) in RELATABLE.iter().enumerate() {
+        for b in &RELATABLE[i..] {
+            spec += &format!(
+                "core l_{a}_{b} id:i link:i entity0:i entity1:i edits_pending:i last_updated \
+                 link_order:i entity0_credit entity1_credit\n"
+            );
+        }
     }
     spec
 }
@@ -302,7 +338,7 @@ mod tests {
     #[test]
     fn every_table_is_well_formed() {
         let tables = tables();
-        assert_eq!(tables.len(), 118);
+        assert_eq!(tables.len(), 216);
         for t in &tables {
             assert!(
                 ["core", "derived", "caa"].contains(&t.archive.as_str()),

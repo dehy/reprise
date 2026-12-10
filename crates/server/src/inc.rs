@@ -6,8 +6,10 @@
 use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
-use reprise_snapshot::{Mbid, format_mbid};
+use reprise_snapshot::format_mbid;
 use serde_json::{Map, Value, json};
+
+use crate::snapshot::Found;
 
 const RELS: [&str; 13] = [
     "area-rels",
@@ -140,16 +142,11 @@ const RATED: [&str; 7] = [
     "work",
 ];
 
-/// The `inc=` values whose data the snapshot holds today, besides `MISC`.
-/// The others are valid but answer 501 until the builder makes their data.
-const SUPPORTED: [(&str, &str); 3] = [
-    ("recording", "artist-credits"),
-    (
-        "release",
-        "artist-credits labels media recordings release-groups",
-    ),
-    ("release-group", "artist-credits"),
-];
+/// The `inc=` values whose data the snapshot holds today, besides `MISC`,
+/// the 13 `-rels` and `artist-credits` (whose data comes with what it
+/// applies to). The others are valid but answer 501 until the builder makes
+/// their data.
+const SUPPORTED: [(&str, &str); 1] = [("release", "labels media recordings release-groups")];
 
 fn listed(table: &[(&str, &str)], entity: &str, inc: &str) -> bool {
     table.iter().any(|(e, list)| {
@@ -232,10 +229,12 @@ pub fn parse(entity: &str, params: &[(String, String)]) -> Result<BTreeSet<Strin
             return Err(bad(format!("{v} is not a recognized {what}.")));
         }
     }
-    if let Some(inc) = incs
-        .iter()
-        .find(|i| !MISC.iter().any(|(m, _)| m == *i) && !listed(&SUPPORTED, entity, i))
-    {
+    if let Some(inc) = incs.iter().find(|i| {
+        !MISC.iter().any(|(m, _)| m == *i)
+            && !RELS.contains(i)
+            && **i != "artist-credits"
+            && !listed(&SUPPORTED, entity, i)
+    }) {
         return Err((
             StatusCode::NOT_IMPLEMENTED,
             format!("inc={inc} is not available on Reprise yet."),
@@ -249,19 +248,19 @@ pub fn wants_misc(incs: &BTreeSet<String>) -> bool {
     MISC.iter().any(|(inc, _)| incs.contains(*inc))
 }
 
+/// Whether the request asks for relationships.
+pub fn wants_rels(incs: &BTreeSet<String>) -> bool {
+    incs.iter().any(|i| RELS.contains(&i.as_str()))
+}
+
 /// The response body: the stored document with its `id`, without the keys of
 /// the `inc=` values the request did not ask for, and with those of the misc
-/// document it asked for.
-pub fn render(
-    entity: &str,
-    id: &Mbid,
-    doc: &[u8],
-    misc: Option<&[u8]>,
-    incs: &BTreeSet<String>,
-) -> Vec<u8> {
-    let id = format_mbid(id);
+/// document and the relationships it asked for.
+pub fn render(entity: &str, found: &Found, incs: &BTreeSet<String>) -> Vec<u8> {
+    let id = format_mbid(&found.id);
+    let doc = &found.doc[..];
     let trimmed = matches!(entity, "recording" | "release" | "release-group");
-    if !trimmed && !wants_misc(incs) {
+    if !trimmed && !wants_misc(incs) && !wants_rels(incs) {
         // Documents are JSON objects: put the id first without parsing them.
         let Some(rest) = doc.strip_prefix(b"{") else {
             return doc.to_vec();
@@ -275,7 +274,7 @@ pub fn render(
         return doc.to_vec();
     };
     trim(entity, &mut doc, incs);
-    let mut misc = match misc.map(serde_json::from_slice::<Value>) {
+    let mut misc = match found.misc.as_deref().map(serde_json::from_slice::<Value>) {
         Some(Ok(Value::Object(misc))) => misc,
         _ => Map::new(),
     };
@@ -291,8 +290,35 @@ pub fn render(
         };
         doc.insert(key.to_owned(), misc.remove(key).unwrap_or(empty));
     }
+    if wants_rels(incs) {
+        let rels = match found.rels.as_deref().map(serde_json::from_slice::<Value>) {
+            Some(Ok(Value::Array(rels))) => rels,
+            // An entity without relationships has no document.
+            _ => Vec::new(),
+        };
+        doc.insert("relations".to_owned(), Value::Array(relations(rels, incs)));
+    }
     doc.insert("id".to_owned(), Value::String(id));
     serde_json::to_vec(&doc).unwrap_or_default()
+}
+
+/// The relationships whose target type the request asks for. Their
+/// targets keep their `artist-credit` only if `inc=artist-credits` is asked.
+fn relations(rels: Vec<Value>, incs: &BTreeSet<String>) -> Vec<Value> {
+    let credits = incs.contains("artist-credits");
+    rels.into_iter()
+        .filter_map(|mut rel| {
+            // `release_group` names its inc= value `release-group-rels`.
+            let target = rel.get("target-type")?.as_str()?.to_owned();
+            if !incs.contains(&format!("{}-rels", target.replace('_', "-"))) {
+                return None;
+            }
+            if !credits && let Some(t) = rel.get_mut(&target).and_then(Value::as_object_mut) {
+                t.remove("artist-credit");
+            }
+            Some(rel)
+        })
+        .collect()
 }
 
 /// Removes from a recording, release or release-group document the keys of

@@ -172,4 +172,4 @@ Each entry: the request, what MusicBrainz returns, what Reprise returns, and why
 | Request | MusicBrainz | Reprise | Why |
 |---|---|---|---|
 | Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | XML comes in [M4](roadmap/README.md). Until then, clients must ask for JSON. |
-| An `inc=` value whose data the snapshot does not hold yet: relationships, linked entities (`releases`, `recordings`… on another entity type than release) and their switches | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |
+| An `inc=` value whose data the snapshot does not hold yet: `recording-level-rels`, `release-group-level-rels`, `work-level-rels`, linked entities (`releases`, `recordings`… on another entity type than release) and their switches | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |

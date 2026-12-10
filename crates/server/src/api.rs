@@ -166,13 +166,10 @@ async fn lookup_reply(
     let s = Arc::clone(snapshot);
     let e = entity.clone();
     // Reads fault pages in from disk: keep them off the async workers.
-    let misc = inc::wants_misc(&incs);
-    let found = tokio::task::spawn_blocking(move || s.lookup(&e, &id, misc)).await;
+    let (misc, rels) = (inc::wants_misc(&incs), inc::wants_rels(&incs));
+    let found = tokio::task::spawn_blocking(move || s.lookup(&e, &id, misc, rels)).await;
     match found {
-        Ok(Ok(Some(f))) => Ok(Reply::ok(
-            JSON,
-            inc::render(&entity, &f.id, &f.doc, f.misc.as_deref(), &incs),
-        )),
+        Ok(Ok(Some(f))) => Ok(Reply::ok(JSON, inc::render(&entity, &f, &incs))),
         Ok(Ok(None)) => Err(Reply::error(StatusCode::NOT_FOUND, "Not Found")),
         Ok(Err(e)) => {
             eprintln!("{entity} lookup: {e:#}");
@@ -325,6 +322,17 @@ mod tests {
                 }
                 w.finish().unwrap();
             }
+            if entity != "genre" {
+                let mut w = StoreWriter::create(&dir, &format!("{entity}.rels"), &[], 3).unwrap();
+                if entity == "artist" {
+                    let rels = r#"[{"type":"member of band","target-type":"artist","artist":{"name":"M"}},
+                        {"type":"performer","target-type":"recording","recording":{"title":"T","artist-credit":[{"name":"A"}]}},
+                        {"type":"part of","target-type":"release_group","release_group":{"title":"G","artist-credit":[]}},
+                        {"type":"official homepage","target-type":"url","url":{"resource":"https://example.org/"}}]"#;
+                    w.add(parse_mbid(ARTIST).unwrap(), rels.as_bytes()).unwrap();
+                }
+                w.finish().unwrap();
+            }
             let mut r = RedirectWriter::create(&dir, entity).unwrap();
             if entity == "artist" {
                 r.add(parse_mbid(MERGED).unwrap(), parse_mbid(ARTIST).unwrap())
@@ -399,6 +407,38 @@ mod tests {
         assert_eq!(release["genres"], serde_json::json!([]));
         assert!(release.get("rating").is_none());
         assert!(release.get("media").is_none());
+    }
+
+    #[tokio::test]
+    async fn adds_the_relationships_asked_for() {
+        let rels = |inc: &str| {
+            let uri = format!("/ws/2/artist/{ARTIST}?fmt=json&inc={inc}");
+            async move { json(&get(&uri, None).await.2)["relations"].clone() }
+        };
+        let types = |rels: &serde_json::Value| -> Vec<String> {
+            rels.as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["type"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(types(&rels("url-rels").await), ["official homepage"]);
+        // Targets' artist credits only with artist-credits.
+        let r = rels("artist-rels+recording-rels+release-group-rels").await;
+        assert_eq!(types(&r), ["member of band", "performer", "part of"]);
+        assert!(r[1]["recording"].get("artist-credit").is_none());
+        assert!(r[2]["release_group"].get("artist-credit").is_none());
+        let r = rels("recording-rels+artist-credits").await;
+        assert_eq!(r[0]["recording"]["artist-credit"][0]["name"], "A");
+        // An entity without relationships: an empty list.
+        let (status, _, body) = get(
+            &format!("/ws/2/release/{RELEASE}?fmt=json&inc=artist-rels"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json(&body)["relations"], serde_json::json!([]));
+        assert!(json(&body).get("media").is_none());
     }
 
     #[tokio::test]
@@ -513,7 +553,7 @@ mod tests {
             "A"
         );
         // Valid, but its data is not built yet; and with media, needs releases.
-        let (status, _, _) = get(&uri("release-rels"), None).await;
+        let (status, _, _) = get(&uri("recording-level-rels"), None).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         let (status, _, _) = get(
             &format!("/ws/2/artist/{ARTIST}?fmt=json&inc=releases+media"),
