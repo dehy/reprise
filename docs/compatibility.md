@@ -118,11 +118,11 @@ Titles compare in MusicBrainz's collation; a release's "earliest release date" i
 
 The linked entities have the shape MusicBrainz nests them in:
 
-- a release: as its lookup without `asin`, `cover-art-archive` and `label-info`; `media` (without tracks) with `media`, each medium's `discs` with `discids`; `release-group` with `release-groups`; `artist-credit` with `artist-credits`. A recording's releases with `media` have only the medium and track of the recording, with `track-offset`.
+- a release: as its lookup without `asin`, `cover-art-archive` and `label-info`; `media` (without tracks) with `media` or `recordings`, each medium's `discs` with `discids`; `release-group` with `release-groups`; `artist-credit` with `artist-credits`. A recording's releases with `media` have only the medium and track of the recording, with `track-offset`.
 - a release group: as its lookup, `artist-credit` with `artist-credits`, and `"releases": []` when `releases` is asked for too.
 - a recording: `id`, `title`, `disambiguation`, `length`, `video`; `artist-credit` with `artist-credits`, `isrcs` with `isrcs`.
 - a work: as its lookup.
-- each has its `aliases`, `tags`, `genres` and `rating` when they are asked for, like the entity looked up.
+- each has its `aliases`, `tags` and `genres` when they are asked for, like the entity looked up, but not its `rating`: MusicBrainz shows ratings below the top level only on a release's group and recordings.
 
 What `aliases`, `annotation`, `tags`, `genres` and `ratings` add, from real lookups of every entity type on 2026-12-10:
 
@@ -195,4 +195,4 @@ Each entry: the request, what MusicBrainz returns, what Reprise returns, and why
 | Request | MusicBrainz | Reprise | Why |
 |---|---|---|---|
 | Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | XML comes in [M4](roadmap/README.md). Until then, clients must ask for JSON. |
-| An `inc=` value whose data the snapshot does not hold yet: linked entities (`releases`, `recordings`… on another entity type than release) and their switches | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |
+| An `inc=` value whose data the snapshot does not hold yet: `discids`, `isrcs` and `collections` | The data | `501` with a JSON error naming it | Temporary, while [M2](roadmap/m2-lookups.md) adds the data to the builder. |

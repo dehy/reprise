@@ -21,6 +21,7 @@ const PRELUDE: &str = include_str!("../sql/prelude.sql");
 const MISC: &str = include_str!("../sql/misc.sql");
 const RELATIONS: &str = include_str!("../sql/relations.sql");
 const RELS: &str = include_str!("../sql/rels.sql");
+const LISTS_PRELUDE: &str = include_str!("../sql/lists.sql");
 const RATING: &str = ", 'rating': {'votes-count': coalesce(m.rating_count, 0), 'value': CASE \
     WHEN m.rating % 20 = 0 THEN to_json(m.rating // 20) ELSE to_json(m.rating / 20) END}";
 
@@ -40,6 +41,139 @@ pub const ENTITIES: [(&str, &str); 13] = [
     ("series", include_str!("../sql/series.sql")),
     ("url", include_str!("../sql/url.sql")),
     ("work", include_str!("../sql/work.sql")),
+];
+
+/// The linked lists: the entity type they belong to, their store and their
+/// query, which selects `id` and `doc` from `c` like the entity queries. Each
+/// sorts as MusicBrainz does ([compatibility](docs/compatibility.md)), names
+/// by their `ckey` (MusicBrainz's collation) then their bytes, and ties by
+/// internal id.
+const LISTS: [(&str, &str, &str); 8] = [
+    (
+        "artist",
+        "artist.recordings",
+        "SELECT x.gid::VARCHAR AS id, to_json(list(m.gid::VARCHAR ORDER BY kn.k, m.name,
+           kc.k NULLS FIRST, m.comment, m.id)) AS doc
+         FROM c x
+         JOIN (SELECT DISTINCT n.artist, r.id FROM recording r
+               JOIN artist_credit_name n ON n.artist_credit = r.artist_credit
+               WHERE n.artist IN (SELECT id FROM c)) a ON a.artist = x.id
+         JOIN recording m ON m.id = a.id
+         LEFT JOIN ckey kn ON kn.tt = 'recording' AND kn.id = m.id
+         LEFT JOIN ckey kc ON kc.tt = 'recording_comment' AND kc.id = m.id
+         GROUP BY x.gid",
+    ),
+    (
+        "artist",
+        "artist.releases",
+        "SELECT x.gid::VARCHAR AS id, to_json(list(r.rec ORDER BY r.first_date NULLS LAST,
+           r.catalog_numbers NULLS LAST, r.country_code NULLS LAST, r.barcode_number NULLS LAST,
+           k.k, r.name, r.id)) AS doc
+         FROM c x
+         JOIN (SELECT DISTINCT n.artist, r.id FROM release r
+               JOIN artist_credit_name n ON n.artist_credit = r.artist_credit
+               WHERE n.artist IN (SELECT id FROM c)) a ON a.artist = x.id
+         JOIN list_release r ON r.id = a.id
+         LEFT JOIN ckey k ON k.tt = 'release' AND k.id = r.id
+         GROUP BY x.gid",
+    ),
+    (
+        "artist",
+        "artist.va-releases",
+        // Releases with a track credited to the artist, whose own credit does not name it.
+        "SELECT x.gid::VARCHAR AS id, to_json(list(r.rec ORDER BY r.first_date NULLS LAST,
+           r.catalog_numbers NULLS LAST, r.country_code NULLS LAST, r.barcode_number NULLS LAST,
+           k.k, r.name, r.id)) AS doc
+         FROM c x
+         JOIN (SELECT DISTINCT n.artist, m.release AS id FROM track t
+               JOIN medium m ON m.id = t.medium
+               JOIN artist_credit_name n ON n.artist_credit = t.artist_credit
+               WHERE n.artist IN (SELECT id FROM c)
+               EXCEPT
+               SELECT n.artist, r.id FROM release r
+               JOIN artist_credit_name n ON n.artist_credit = r.artist_credit
+               WHERE n.artist IN (SELECT id FROM c)) a ON a.artist = x.id
+         JOIN list_release r ON r.id = a.id
+         LEFT JOIN ckey k ON k.tt = 'release' AND k.id = r.id
+         GROUP BY x.gid",
+    ),
+    (
+        "artist",
+        "artist.release-groups",
+        "SELECT x.gid::VARCHAR AS id, to_json(list(g.rec ORDER BY g.unofficial,
+           g.primary_order NULLS FIRST, g.primary_type NULLS FIRST, g.secondary_orders NULLS FIRST,
+           g.secondary_types NULLS FIRST, g.first_date NULLS LAST, k.k, g.name, g.id)) AS doc
+         FROM c x
+         JOIN (SELECT DISTINCT n.artist, g.id FROM release_group g
+               JOIN artist_credit_name n ON n.artist_credit = g.artist_credit
+               WHERE n.artist IN (SELECT id FROM c)) a ON a.artist = x.id
+         JOIN list_release_group g ON g.id = a.id
+         LEFT JOIN ckey k ON k.tt = 'release_group' AND k.id = g.id
+         GROUP BY x.gid",
+    ),
+    (
+        "artist",
+        "artist.works",
+        // The works of the artist's recordings, and those it has a relationship to.
+        "SELECT x.gid::VARCHAR AS id, to_json(list(w.gid::VARCHAR ORDER BY k.k, w.name, w.id)) AS doc
+         FROM c x
+         JOIN (SELECT n.artist, l.entity1 AS id FROM l_recording_work l
+               JOIN recording r ON r.id = l.entity0
+               JOIN artist_credit_name n ON n.artist_credit = r.artist_credit
+               WHERE n.artist IN (SELECT id FROM c)
+               UNION
+               SELECT entity0, entity1 FROM l_artist_work WHERE entity0 IN (SELECT id FROM c)) a
+           ON a.artist = x.id
+         JOIN work w ON w.id = a.id
+         LEFT JOIN ckey k ON k.tt = 'work' AND k.id = w.id
+         GROUP BY x.gid",
+    ),
+    (
+        "label",
+        "label.releases",
+        // Each release by its earliest event, then its smallest catalog number of the label.
+        "SELECT x.gid::VARCHAR AS id, to_json(list(r.rec ORDER BY f.k NULLS LAST, f.cat NULLS LAST,
+           k.k, r.name, f.country_name NULLS LAST, r.barcode NULLS LAST, r.id)) AS doc
+         FROM c x
+         JOIN (SELECT rl.label, rl.release, e.k, rl.catalog_number AS cat, e.country_name,
+                 row_number() OVER (PARTITION BY rl.label, rl.release ORDER BY e.k NULLS LAST,
+                   rl.catalog_number NULLS LAST, e.country_name NULLS LAST) AS n
+               FROM release_label rl
+               LEFT JOIN release_event e ON e.release = rl.release
+               WHERE rl.label IN (SELECT id FROM c)) f ON f.label = x.id AND f.n = 1
+         JOIN list_release r ON r.id = f.release
+         LEFT JOIN ckey k ON k.tt = 'release' AND k.id = r.id
+         GROUP BY x.gid",
+    ),
+    (
+        "recording",
+        "recording.releases",
+        "SELECT x.gid::VARCHAR AS id, to_json(list(r.rec ORDER BY r.first_date NULLS LAST,
+           k.k, r.name, r.id)) AS doc
+         FROM c x
+         JOIN (SELECT DISTINCT t.recording, m.release FROM track t
+               JOIN medium m ON m.id = t.medium
+               WHERE t.recording IN (SELECT id FROM c)) a ON a.recording = x.id
+         JOIN list_release r ON r.id = a.release
+         LEFT JOIN ckey k ON k.tt = 'release' AND k.id = r.id
+         GROUP BY x.gid",
+    ),
+    (
+        "release-group",
+        "release-group.releases",
+        // Each release by its earliest event, then that event's country name.
+        "SELECT x.gid::VARCHAR AS id, to_json(list(r.rec ORDER BY f.k NULLS LAST,
+           f.country_name NULLS LAST, r.barcode NULLS LAST, r.id)) AS doc
+         FROM c x
+         JOIN (SELECT r.release_group, r.id, e.k, e.country_name,
+                 row_number() OVER (PARTITION BY r.id ORDER BY e.k NULLS LAST,
+                   e.country_name NULLS LAST) AS n
+               FROM release r
+               LEFT JOIN release_event e ON e.release = r.id
+               WHERE r.release_group IN (SELECT id FROM c)) f ON f.release_group = x.id AND f.n = 1
+         JOIN list_release r ON r.id = f.id
+         GROUP BY x.gid",
+    ),
 ];
 
 /// The dictionary is trained on the first documents of the first chunk.
@@ -69,6 +203,9 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
     db.execute_batch(PRELUDE).context("prelude")?;
     eprintln!("preparing relationships");
     relations(db, work)?;
+    eprintln!("preparing linked lists");
+    collation_keys(db)?;
+    db.execute_batch(LISTS_PRELUDE).context("linked lists")?;
     let mut counts = BTreeMap::new();
     for (entity, query) in ENTITIES {
         eprintln!("building {entity}");
@@ -94,8 +231,43 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
             );
         }
     }
+    for (entity, name, query) in LISTS {
+        eprintln!("building {name}");
+        counts.insert(
+            name.to_owned(),
+            documents(db, entity, name, query, work, out)?,
+        );
+    }
     cardinality(db, out)?;
     Manifest::write(out, id, counts)?;
+    Ok(())
+}
+
+/// Fills `ckey` with the sort keys, in MusicBrainz's collation, of the names
+/// the linked lists sort by: keys compared as bytes sort their names.
+fn collation_keys(db: &duckdb::Connection) -> Result<()> {
+    db.execute_batch("CREATE OR REPLACE TABLE ckey (tt VARCHAR, id INTEGER, k BLOB);")?;
+    let reader = db.try_clone()?;
+    let mut appender = db.appender("ckey")?;
+    for (tt, query) in [
+        ("release", "SELECT id, name FROM release"),
+        ("release_group", "SELECT id, name FROM release_group"),
+        ("recording", "SELECT id, name FROM recording"),
+        // An empty disambiguation has no key: it sorts first.
+        (
+            "recording_comment",
+            "SELECT id, comment FROM recording WHERE comment <> ''",
+        ),
+        ("work", "SELECT id, name FROM work"),
+    ] {
+        let mut stmt = reader.prepare(query)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let (id, name): (i32, String) = (row.get(0)?, row.get(1)?);
+            appender.append_row(duckdb::params![tt, id, collation::sort_key(&name)])?;
+        }
+    }
+    appender.flush()?;
     Ok(())
 }
 
@@ -526,6 +698,54 @@ mod tests {
         assert_eq!(series[0]["direction"], "backward");
         assert_eq!(series[0]["release_group"]["title"], "First Album");
         assert_eq!(manifest.counts["release.rels"], 0);
+        // Linked lists: in MusicBrainz's order, with what type= and status= filter on.
+        let (band, jane) = (
+            "0a000000-0000-4000-8000-000000000001",
+            "f1000000-0000-4000-8000-000000000002",
+        );
+        let first = json!([
+            "7e000000-0000-4000-8000-000000000001",
+            "official",
+            "album",
+            ["live"]
+        ]);
+        let demos = json!([
+            "7e000000-0000-4000-8000-000000000002",
+            "promotion",
+            "album",
+            ["live"]
+        ]);
+        // The release with a date first; the undated one last.
+        assert_eq!(doc(&out, "artist.releases", band), json!([first, demos]));
+        assert_eq!(doc(&out, "artist.releases", jane), json!([first]));
+        // Jane is credited on a track of the demos only, not on the release.
+        assert_eq!(doc(&out, "artist.va-releases", jane), json!([demos]));
+        assert_eq!(manifest.counts["artist.va-releases"], 1);
+        assert_eq!(
+            doc(&out, "artist.recordings", band),
+            json!([
+                "5e000000-0000-4000-8000-000000000001",
+                "c5000000-0000-4000-8000-000000000002"
+            ])
+        );
+        assert_eq!(
+            doc(&out, "artist.works", jane),
+            json!(["3a000000-0000-4000-8000-000000000001"])
+        );
+        assert_eq!(
+            doc(&out, "artist.release-groups", band),
+            json!([["6e000000-0000-4000-8000-000000000001", "album", ["live"]]])
+        );
+        for (name, id) in [
+            ("label.releases", "1a000000-0000-4000-8000-000000000001"),
+            ("recording.releases", "5e000000-0000-4000-8000-000000000001"),
+            (
+                "release-group.releases",
+                "6e000000-0000-4000-8000-000000000001",
+            ),
+        ] {
+            assert_eq!(doc(&out, name, id), json!([first, demos]), "{name}");
+        }
         let cardinality: Value =
             serde_json::from_slice(&std::fs::read(out.join("cardinality.json")).unwrap()).unwrap();
         assert_eq!(

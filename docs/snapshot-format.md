@@ -110,7 +110,7 @@ The linked lists of `inc=` ([compatibility](compatibility.md#lookups)) each have
 [["0a9b6c1e-…", "official", "album", []], ["5d3f2b7a-…", "promotion", "single", ["live"]]]
 ```
 
-The server filters the list, takes the first 25, and reads their own documents for their summaries (and their misc documents if `inc=` asks for aliases, tags, genres or ratings).
+The server filters the list, takes the first 25, and reads their own documents for their summaries (and their misc documents if `inc=` asks for aliases, tags or genres).
 
 ## Manifest
 

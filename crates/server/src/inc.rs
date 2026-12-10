@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use reprise_snapshot::format_mbid;
 use serde_json::{Map, Value, json};
 
+use crate::linked::{self, Filter};
 use crate::snapshot::Found;
 
 const RELS: [&str; 13] = [
@@ -146,7 +147,16 @@ const RATED: [&str; 7] = [
 /// the 13 `-rels`, the 3 `-level-rels` and `artist-credits` (whose data
 /// comes with what it applies to). The others are valid but answer 501 until the builder makes
 /// their data.
-const SUPPORTED: [(&str, &str); 1] = [("release", "labels media recordings release-groups")];
+const SUPPORTED: [(&str, &str); 5] = [
+    (
+        "artist",
+        "recordings releases release-groups works various-artists media",
+    ),
+    ("label", "releases media"),
+    ("recording", "releases release-groups media"),
+    ("release", "labels media recordings release-groups"),
+    ("release-group", "releases media"),
+];
 
 fn listed(table: &[(&str, &str)], entity: &str, inc: &str) -> bool {
     table.iter().any(|(e, list)| {
@@ -254,11 +264,12 @@ pub fn wants_rels(incs: &BTreeSet<String>) -> bool {
     incs.iter().any(|i| RELS.contains(&i.as_str()))
 }
 
-/// What the `-level-rels` values read beyond the lookup's own documents.
-pub trait Levels {
-    /// The stored relationships of `entity` `id` (an MBID as text): none if
-    /// it has none.
-    fn rels(&mut self, entity: &str, id: &str) -> anyhow::Result<Option<Vec<u8>>>;
+/// What an answer reads beyond the lookup's own documents: relationship
+/// levels and linked lists.
+pub trait Fetch {
+    /// The document of `id` (an MBID as text) in `store` (`release`,
+    /// `work.rels`, `artist.releases`…): none if it has none.
+    fn get(&mut self, store: &str, id: &str) -> anyhow::Result<Option<Vec<u8>>>;
     /// Whether end `end` (0 or 1) of relationship type `type_id` has few
     /// of them (cardinality 0).
     fn few(&self, type_id: &str, end: usize) -> bool;
@@ -271,12 +282,13 @@ pub fn render(
     entity: &str,
     found: &Found,
     incs: &BTreeSet<String>,
-    levels: &mut dyn Levels,
+    filter: &Filter,
+    fetch: &mut dyn Fetch,
 ) -> anyhow::Result<Vec<u8>> {
     let id = format_mbid(&found.id);
     let doc = &found.doc[..];
     let trimmed = matches!(entity, "recording" | "release" | "release-group");
-    if !trimmed && !wants_misc(incs) && !wants_rels(incs) {
+    if !trimmed && !wants_misc(incs) && !wants_rels(incs) && !linked::wanted(entity, incs) {
         // Documents are JSON objects: put the id first without parsing them.
         let Some(rest) = doc.strip_prefix(b"{") else {
             return Ok(doc.to_vec());
@@ -313,10 +325,29 @@ pub fn render(
             _ => Vec::new(),
         };
         doc.insert("relations".to_owned(), Value::Array(relations(rels, incs)));
-        add_levels(entity, &mut doc, incs, levels)?;
+        add_levels(entity, &mut doc, incs, fetch)?;
     }
+    linked::add(entity, &id, &mut doc, incs, filter, fetch)?;
     doc.insert("id".to_owned(), Value::String(id));
     Ok(serde_json::to_vec(&doc)?)
+}
+
+/// Adds to a nested entity the `aliases`, `tags` and `genres` asked for, from
+/// its misc document: MusicBrainz shows them at every level, but `rating` and
+/// `annotation` only on the entity looked up.
+pub fn nested_misc(doc: &mut Map<String, Value>, misc: Option<Value>, incs: &BTreeSet<String>) {
+    let mut misc = match misc {
+        Some(Value::Object(misc)) => misc,
+        _ => Map::new(),
+    };
+    for key in ["aliases", "tags", "genres"] {
+        if incs.contains(key) {
+            doc.insert(
+                key.to_owned(),
+                misc.remove(key).unwrap_or_else(|| json!([])),
+            );
+        }
+    }
 }
 
 /// Adds the `-level-rels` asked for, as MusicBrainz loads them: the
@@ -326,7 +357,7 @@ fn add_levels(
     entity: &str,
     doc: &mut Map<String, Value>,
     incs: &BTreeSet<String>,
-    levels: &mut dyn Levels,
+    fetch: &mut dyn Fetch,
 ) -> anyhow::Result<()> {
     let has = |i: &str| incs.contains(i);
     if entity == "release"
@@ -334,7 +365,7 @@ fn add_levels(
         && has("release-group-level-rels")
         && let Some(Value::Object(group)) = doc.get_mut("release-group")
     {
-        let rels = rels_of(levels, "release-group", group, incs)?;
+        let rels = rels_of(fetch, "release-group", group, incs)?;
         group.insert("relations".to_owned(), Value::Array(rels));
     }
     if entity == "release" && has("recordings") && has("recording-level-rels") {
@@ -362,7 +393,7 @@ fn add_levels(
                     .unwrap_or("")
                     .to_owned();
                 if !seen.contains_key(&id) {
-                    let rels = rels_of(levels, "recording", recording, incs)?;
+                    let rels = rels_of(fetch, "recording", recording, incs)?;
                     seen.insert(id.clone(), rels);
                 }
                 recording.insert("relations".to_owned(), Value::Array(seen[&id].clone()));
@@ -372,7 +403,7 @@ fn add_levels(
     if has("work-level-rels") {
         let mut seen = HashMap::new();
         for value in doc.values_mut() {
-            add_work_rels(value, incs, levels, &mut seen)?;
+            add_work_rels(value, incs, fetch, &mut seen)?;
         }
     }
     Ok(())
@@ -383,13 +414,13 @@ fn add_levels(
 fn add_work_rels(
     value: &mut Value,
     incs: &BTreeSet<String>,
-    levels: &mut dyn Levels,
+    fetch: &mut dyn Fetch,
     seen: &mut HashMap<String, Vec<Value>>,
 ) -> anyhow::Result<()> {
     match value {
         Value::Array(items) => {
             for item in items {
-                add_work_rels(item, incs, levels, seen)?;
+                add_work_rels(item, incs, fetch, seen)?;
             }
         }
         Value::Object(object) if object.get("target-type") == Some(&json!("work")) => {
@@ -403,12 +434,12 @@ fn add_work_rels(
                 .unwrap_or("")
                 .to_owned();
             if !seen.contains_key(&id) {
-                let rels = rels_of(levels, "work", work, incs)?
+                let rels = rels_of(fetch, "work", work, incs)?
                     .into_iter()
                     .filter(|rel| {
                         let end = usize::from(rel.get("direction") != Some(&json!("forward")));
                         let type_id = rel.get("type-id").and_then(Value::as_str).unwrap_or("");
-                        levels.few(type_id, end)
+                        fetch.few(type_id, end)
                     })
                     .collect();
                 seen.insert(id.clone(), rels);
@@ -417,7 +448,7 @@ fn add_work_rels(
         }
         Value::Object(object) => {
             for item in object.values_mut() {
-                add_work_rels(item, incs, levels, seen)?;
+                add_work_rels(item, incs, fetch, seen)?;
             }
         }
         _ => {}
@@ -428,7 +459,7 @@ fn add_work_rels(
 /// The relationships of the `entity` that `object` is, of the target types
 /// asked for.
 fn rels_of(
-    levels: &mut dyn Levels,
+    fetch: &mut dyn Fetch,
     entity: &str,
     object: &Map<String, Value>,
     incs: &BTreeSet<String>,
@@ -436,7 +467,7 @@ fn rels_of(
     let Some(id) = object.get("id").and_then(Value::as_str) else {
         return Ok(Vec::new());
     };
-    match levels.rels(entity, id)? {
+    match fetch.get(&format!("{entity}.rels"), id)? {
         Some(bytes) => match serde_json::from_slice(&bytes)? {
             Value::Array(rels) => Ok(relations(rels, incs)),
             _ => Ok(Vec::new()),

@@ -4,6 +4,7 @@
 
 mod api;
 mod inc;
+mod linked;
 mod snapshot;
 
 use std::net::SocketAddr;

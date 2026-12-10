@@ -214,17 +214,19 @@ async fn lookup_reply(
         bytes: size,
     };
     // Parsing a large document takes long: off the async workers too.
-    let body = tokio::task::spawn_blocking(move || inc::render(&entity, &f, &incs, &mut reader))
-        .await
-        .map_err(anyhow::Error::from)
-        .and_then(|body| body);
+    let filter = crate::linked::Filter::new(params);
+    let body =
+        tokio::task::spawn_blocking(move || inc::render(&entity, &f, &incs, &filter, &mut reader))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|body| body);
     body.map(|body| Reply::ok(JSON, body)).map_err(|e| {
         eprintln!("render: {e:#}");
         Reply::error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
     })
 }
 
-/// Reads what the `-level-rels` values need from the snapshot, growing the
+/// Reads what relationship levels and linked lists need from the snapshot, growing the
 /// answer's memory reservation by each document read.
 struct Reader {
     snapshot: Arc<Snapshot>,
@@ -233,9 +235,9 @@ struct Reader {
     bytes: usize,
 }
 
-impl inc::Levels for Reader {
-    fn rels(&mut self, entity: &str, id: &str) -> anyhow::Result<Option<Vec<u8>>> {
-        let doc = self.snapshot.rels(entity, &parse_mbid(id)?)?;
+impl inc::Fetch for Reader {
+    fn get(&mut self, store: &str, id: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        let doc = self.snapshot.get(store, &parse_mbid(id)?)?;
         if let Some(doc) = &doc {
             self.bytes += doc.len();
             // Give the reservation back before asking for the larger one:
@@ -365,6 +367,7 @@ mod tests {
             let mut docs: Vec<(String, String)> = match entity {
                 "artist" => vec![(ARTIST.into(), r#"{"name":"A"}"#.into())],
                 "release" => vec![(RELEASE.into(), release.into())],
+                "recording" => vec![(RECORDING.into(), r#"{"title":"T"}"#.into())],
                 "genre" => genres
                     .iter()
                     .map(|(id, name)| {
@@ -429,6 +432,19 @@ mod tests {
                     .unwrap();
             }
             r.finish().unwrap();
+        }
+        // Linked lists: the artist's and the recording's release.
+        let item = format!(r#"[["{RELEASE}","official","album",["live"]]]"#);
+        for store in crate::linked::STORES {
+            let mut w = StoreWriter::create(&dir, store, &[], 3).unwrap();
+            match store {
+                "artist.releases" => w.add(parse_mbid(ARTIST).unwrap(), item.as_bytes()).unwrap(),
+                "recording.releases" => w
+                    .add(parse_mbid(RECORDING).unwrap(), item.as_bytes())
+                    .unwrap(),
+                _ => {}
+            }
+            w.finish().unwrap();
         }
         std::fs::write(
             dir.join("cardinality.json"),
@@ -583,6 +599,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn adds_the_linked_entities() {
+        let lookup = |path: String| async move { json(&get(&path, None).await.2) };
+        let doc = lookup(format!(
+            "/ws/2/artist/{ARTIST}?fmt=json&inc=releases+aliases"
+        ))
+        .await;
+        let release = &doc["releases"][0];
+        assert_eq!(doc["releases"].as_array().unwrap().len(), 1);
+        assert_eq!(release["id"], RELEASE);
+        assert_eq!(release["title"], "R");
+        // Nested, a release shows none of what other inc= values add.
+        for key in ["artist-credit", "release-group", "media", "label-info"] {
+            assert!(release.get(key).is_none(), "{key}");
+        }
+        assert_eq!(release["aliases"], serde_json::json!([]));
+        assert!(doc.get("recordings").is_none());
+        // type= and status= filter the list.
+        for (filter, count) in [
+            ("type=album&status=official", 1),
+            ("type=live", 1),
+            ("type=single", 0),
+            ("status=bootleg", 0),
+        ] {
+            let doc = lookup(format!(
+                "/ws/2/artist/{ARTIST}?fmt=json&inc=releases&{filter}"
+            ))
+            .await;
+            assert_eq!(doc["releases"].as_array().unwrap().len(), count, "{filter}");
+        }
+        let doc = lookup(format!("/ws/2/artist/{ARTIST}?fmt=json&inc=recordings")).await;
+        assert_eq!(doc["recordings"], serde_json::json!([]));
+        // A recording's releases show only its medium and track.
+        let doc = lookup(format!(
+            "/ws/2/recording/{RECORDING}?fmt=json&inc=releases+media"
+        ))
+        .await;
+        let medium = &doc["releases"][0]["media"][0];
+        assert_eq!(medium["track-offset"], 0);
+        assert_eq!(medium["tracks"][0]["title"], "T");
+        assert!(medium["tracks"][0].get("recording").is_none());
+    }
+
+    #[tokio::test]
     async fn answers_errors_like_musicbrainz() {
         let error = |msg: &str| serde_json::json!({"error": msg, "help": HELP});
         for (uri, status, msg) in [
@@ -693,11 +752,11 @@ mod tests {
             json(&body)["release-group"]["artist-credit"][0]["name"],
             "A"
         );
-        // Valid, but its data is not built yet; and with media, needs releases.
+        // Valid, but its data is not built yet; and with discids, needs releases.
         let (status, _, _) = get(&uri("collections"), None).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         let (status, _, _) = get(
-            &format!("/ws/2/artist/{ARTIST}?fmt=json&inc=releases+media"),
+            &format!("/ws/2/artist/{ARTIST}?fmt=json&inc=releases+discids"),
             None,
         )
         .await;

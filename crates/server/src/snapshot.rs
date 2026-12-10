@@ -32,7 +32,7 @@ pub struct Found {
 }
 
 /// The oldest snapshot format with every store this server reads.
-const MIN_FORMAT_MINOR: u32 = 3;
+const MIN_FORMAT_MINOR: u32 = 4;
 
 pub struct Genre {
     pub id: String,
@@ -48,6 +48,8 @@ pub struct Snapshot {
     /// Relationship type MBID → the cardinality of its two ends, for those
     /// not 0 on both.
     cardinality: HashMap<String, [u8; 2]>,
+    /// The linked lists, by store name (`artist.releases`).
+    lists: HashMap<&'static str, Store>,
 }
 
 impl Snapshot {
@@ -85,11 +87,16 @@ impl Snapshot {
         let bytes = std::fs::read(&path).with_context(|| path.display().to_string())?;
         let cardinality =
             serde_json::from_slice(&bytes).with_context(|| path.display().to_string())?;
+        let lists = crate::linked::STORES
+            .iter()
+            .map(|name| Ok((*name, Store::open(dir, name)?)))
+            .collect::<Result<_>>()?;
         Ok(Self {
             dump: manifest.dump,
             entities,
             genres,
             cardinality,
+            lists,
         })
     }
 
@@ -115,10 +122,19 @@ impl Snapshot {
         }))
     }
 
-    /// The relationships of `id`, an MBID a document names (never a merged
-    /// one): none if it has none.
-    pub fn rels(&self, entity: &str, id: &Mbid) -> Result<Option<Vec<u8>>> {
-        match self.entities.get(entity).and_then(|e| e.rels.as_ref()) {
+    /// The document of `id`, an MBID a document names (never a merged one),
+    /// in `store`: an entity type (`release`), its misc or relationship store
+    /// (`work.misc`, `work.rels`) or a linked list (`artist.releases`). None
+    /// if it has none there.
+    pub fn get(&self, store: &str, id: &Mbid) -> Result<Option<Vec<u8>>> {
+        let (entity, kind) = store.split_once('.').unwrap_or((store, ""));
+        let found = match (self.entities.get(entity), kind) {
+            (Some(e), "") => Some(&e.store),
+            (Some(e), "misc") => e.misc.as_ref(),
+            (Some(e), "rels") => e.rels.as_ref(),
+            _ => self.lists.get(store),
+        };
+        match found {
             Some(store) => Ok(store.reader()?.get(id)?),
             None => Ok(None),
         }
@@ -162,13 +178,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("manifest.json"),
-            r#"{"format": "1.2", "dump": "20261205-002220", "counts": {}, "files": []}"#,
+            r#"{"format": "1.3", "dump": "20261205-002220", "counts": {}, "files": []}"#,
         )
         .unwrap();
         let error = Snapshot::open(&dir).err().unwrap().to_string();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(
-            error.contains("format 1.2") && error.contains("rebuild"),
+            error.contains("format 1.3") && error.contains("rebuild"),
             "{error}"
         );
     }
