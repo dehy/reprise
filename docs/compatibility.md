@@ -102,6 +102,28 @@ What each `inc=` adds to a release, from real lookups on 2026-12-10:
 - `recordings`: `media` as above with `track-offset` and `tracks` (`id`, `position`, `number`, `title`, `length`, `recording`), the recording with `id`, `title`, `length`, `video`, `disambiguation`, `first-release-date`.
 - `release-groups`: `release-group`, the same keys as a release-group lookup.
 
+**Linked lists**: at most 25 entities, from real lookups on 2026-12-10 and from reading `musicbrainz-server`. MusicBrainz orders them by what each query sorts on; when all of it is equal, its order is undefined, and Reprise takes the internal id.
+
+| Lookup and `inc=` | The entities | Order | Filtered by |
+|---|---|---|---|
+| artist `recordings` | recordings whose artist credit names the artist | title, then disambiguation | |
+| artist `releases` | releases whose artist credit names the artist; with `various-artists`, those where only a track's credit does | first release date (unknown last), catalog numbers, country code, barcode as a number (unknown last), title | `type=`, `status=` |
+| artist `release-groups` | release groups whose artist credit names the artist | official ones first (a group is unofficial when every release has a status other than official and withdrawn), primary type (none first), secondary types, first release date (unknown last), title | `type=` |
+| artist `works` | works of the artist's recordings, and works the artist has a relationship to | title | |
+| label `releases` | releases with a catalog entry of the label | earliest release date, catalog number, title, country name, barcode | `type=`, `status=` |
+| recording `releases` | releases with a track of the recording | earliest release date, title | `type=`, `status=` |
+| release-group `releases` | releases of the group | earliest release date, country name, barcode | `status=` |
+
+Titles compare in MusicBrainz's collation; a release's "earliest release date" is that of its earliest release event (unknown last). `type=` keeps a release whose group has one of the primary types asked for, and one of the secondary types asked for (`compilation`, `live`…); on an artist's release groups, a group must have every secondary type asked for. `status=` keeps the releases with one of the statuses asked for. A recording's `release-groups` are those of its releases: each release has its `release-group`, there is no separate list.
+
+The linked entities have the shape MusicBrainz nests them in:
+
+- a release: as its lookup without `asin`, `cover-art-archive` and `label-info`; `media` (without tracks) with `media`, each medium's `discs` with `discids`; `release-group` with `release-groups`; `artist-credit` with `artist-credits`. A recording's releases with `media` have only the medium and track of the recording, with `track-offset`.
+- a release group: as its lookup, `artist-credit` with `artist-credits`, and `"releases": []` when `releases` is asked for too.
+- a recording: `id`, `title`, `disambiguation`, `length`, `video`; `artist-credit` with `artist-credits`, `isrcs` with `isrcs`.
+- a work: as its lookup.
+- each has its `aliases`, `tags`, `genres` and `rating` when they are asked for, like the entity looked up.
+
 What `aliases`, `annotation`, `tags`, `genres` and `ratings` add, from real lookups of every entity type on 2026-12-10:
 
 - `aliases`: a list, each with `name`, `sort-name`, `locale`, `type`, `type-id`, `primary`, `begin`, `end`, `ended`. `primary` is `true` or `false` for an alias with a locale, `null` without one. Sorted by name; aliases with the same name keep the order MusicBrainz loads them in: by locale (none last), primary first, begin date, end date (unknown last), then sort name.

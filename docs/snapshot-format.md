@@ -102,13 +102,23 @@ The server keeps the relationships whose target type was asked for, and removes 
 
 `cardinality.json` lists the relationship types whose ends are not both "few" (cardinality 0), as type MBID → `[first end, second end]`: `work-level-rels` shows only the relationships its work has few of. A store of its own, like the misc stores: relationships are the largest `inc=` data (53 GB of JSON before compression on the 2026-12-05 dump), and most lookups do not ask for them.
 
+## Linked lists
+
+The linked lists of `inc=` ([compatibility](compatibility.md#lookups)) each have a store, named after the entity and the list: `artist.recordings`, `artist.releases`, `artist.va-releases` (with `various-artists`), `artist.release-groups`, `artist.works`, `label.releases`, `recording.releases` and `release-group.releases`. Each holds, for every entity with a non-empty list, the whole list in MusicBrainz's order, with what `type=` and `status=` filter on, as the [linked-entity decision](decisions.md) asks: a list of MBIDs for recordings and works, of `[MBID, status, primary type, [secondary types]]` for releases and `[MBID, primary type, [secondary types]]` for release groups, names in lowercase as `type=` and `status=` write them.
+
+```json
+[["0a9b6c1e-…", "official", "album", []], ["5d3f2b7a-…", "promotion", "single", ["live"]]]
+```
+
+The server filters the list, takes the first 25, and reads their own documents for their summaries (and their misc documents if `inc=` asks for aliases, tags, genres or ratings).
+
 ## Manifest
 
 `manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
 
 ```json
 {
-  "format": "1.3",
+  "format": "1.4",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -126,7 +136,7 @@ The server keeps the relationships whose target type was asked for, and removes 
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
 
-Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`; **1.4** (M2) adds the linked lists. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
 
 ## Measured against SQLite
 
