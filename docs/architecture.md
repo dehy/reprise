@@ -27,7 +27,7 @@ Inputs, as published on 2026-12-05:
 | `mbdump-cover-art-archive.tar.bz2` | 165 MB | The `cover-art-archive` block of releases |
 | `mbdump-event-art-archive.tar.bz2`, `mbdump-edit.tar.bz2`, `mbdump-editor`, `mbdump-stats`, `mbdump-cdstubs`… | 16+ GB | **Not needed** |
 
-Target: the snapshot (documents + search indexes) fits in **under 60 GB**, and the server answers from it with **under 2 GB of RAM** (page cache excluded). [M0](roadmap/m0-spike.md#results) built the largest parts on the 2026-12-05 dump and estimates 25–40 GB in all; the server's RAM is measured in M1. The documents with every `inc=` store took 28 GB ([M2](roadmap/m2-lookups.md#build)), most of it for data Heron never asks for, which M2 removes; the search indexes are still to come.
+Target: the snapshot (documents + search indexes) fits in **under 60 GB**, and the server answers from it with **under 2 GB of RAM** (page cache excluded). [M0](roadmap/m0-spike.md#results) built the largest parts on the 2026-12-05 dump and estimates 25–40 GB in all; the server's RAM is measured in M1. The documents with every `inc=` store took 28 GB ([M2](roadmap/m2-lookups.md#build)); with Heron's lookups only, 8.68 GB ([M2](roadmap/m2-lookups.md#herons-scope), dump of 2026-12-10). The search indexes are still to come.
 
 ## `reprise-build`
 

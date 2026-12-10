@@ -33,7 +33,7 @@ Until 2026-12-10, M2 covered every entity type with every `inc=`. The product ow
 
 5. **Linked entities** (done, then removed by item 6): the linked lists of `inc=` from one store per list, in MusicBrainz's order for each list, read from `musicbrainz-server` and checked against real lookups on 2026-12-10 ([lookups](../compatibility.md#lookups)). The 25 shown are read from their own documents, as the product owner chose on 2026-12-10 ([decisions](../decisions.md)). Snapshot format 1.4; the builder computes the names' sort keys in MusicBrainz's collation for the lists that sort on them. Built and tested on fixtures; their cost on the real snapshot is measured with the rest.
 
-6. **Heron's scope** (done, measurement to do): remove what Heron does not ask for, from the builder, the snapshot and the server: lookups of the other 11 entity types, `genre/all`, aliases, annotations, tags and ratings, relationships other than an artist's to artists and urls, relationship levels and linked lists. Add `isrcs` on a release's recordings, and `genres` on the entities a release shows. Snapshot format 2.0: the builder loads 51 tables instead of 216, and its fixture test runs in 18 s instead of 80. Then measure the smaller snapshot and the build on the real dump.
+6. **Heron's scope** (done): remove what Heron does not ask for, from the builder, the snapshot and the server: lookups of the other 11 entity types, `genre/all`, aliases, annotations, tags and ratings, relationships other than an artist's to artists and urls, relationship levels and linked lists. Add `isrcs` on a release's recordings, and `genres` on the entities a release shows. Snapshot format 2.0: the builder loads 51 tables instead of 216, and its fixture test runs in 18 s instead of 80. Measured on the real dump ([Heron's scope](#herons-scope)): 8.68 GB, built in 22 min 35 s.
 
 ## Measurements
 
@@ -120,6 +120,34 @@ Measured in DuckDB on the dump's tables: per entity, the number of items and an 
 | linked entities, as MBIDs (16 bytes each) | 3.2 GB | | a label with 554,768 releases; an artist with 228,418 recordings |
 
 So each group has its own store, read only when asked for, and the entity documents stay as they are: relationships alone are 53 GB of JSON, against 16.4 GB for the whole snapshot compressed, and the misc data, small per entity, would make every lookup read and parse more for values most requests do not ask for. Recording- and work-level relationships are assembled when asked for, from the recording and work relationships, never stored per release. Linked entities need the full lists, since `type=` and `status=` filter them before the 25 are taken.
+
+### Heron's scope
+
+Dump `20261210-162346` (the `20261205-002220` dump had left the mirror), measured on 2026-12-10 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, at commit `c2a6e82` (snapshot format 2.0). Instance deleted afterwards.
+
+| | Full scope (`7da720a`, dump of 2026-12-05) | Heron's scope |
+|---|---|---|
+| Snapshot | 28 GB | **8.68 GB**: release documents 7.48 GB, artist relationships 0.44 GB, artist documents 0.21 GB, genres 0.17 GB, indexes and redirects the rest |
+| Build (fetch excluded) | 66 min 50 s | **22 min 35 s**, of which the release documents 17 min |
+| Build peak memory | 26 GB | 24.8 GB (DuckDB takes the 24 GB it is given) |
+| Build peak disk | 72 GB | **41 GB** |
+
+Lookups, with the server limited like the reference deployment (2 CPUs, 4 GB of memory, page cache included) and wrk on the 6 other CPUs: Heron's four lookups on random MBIDs from 100,000 entities each, and Heron's second release lookup on the 1,000 releases with the most tracks, after dropping the page cache. Every answer was a 200.
+
+| Lookup | Answer, mean (max of 1,000) | 1 connection, cold, 20 s | 1 connection, then 30 s | 64 connections, 30 s |
+|---|---|---|---|---|
+| release, `recordings+artist-credits+release-groups` | 11 KB (156 KB) | p50 0.9 ms, p99 13 ms, 934/s | p50 0.8 ms, p99 957 ms, 999/s | p50 6.6 ms, p99 19 ms, **9,202/s** |
+| release, `labels+recordings+isrcs+genres+release-groups` | 5.4 KB (45 KB) | p50 2.0 ms, p99 658 ms, 400/s | p50 1.1 ms, p99 50 ms, 750/s | p50 8.9 ms, p99 38 ms, **6,722/s** |
+| the same, the 1,000 releases with the most tracks | 333 KB (2.6 MB) | p50 9.3 ms, p99 78 ms, 88/s | p50 9.5 ms, p99 65 ms, 86/s | p50 434 ms, p99 1.43 s, **131/s**, 26 timeouts |
+| artist, `artist-rels` | 0.8 KB (28 KB) | p50 1.9 ms, p99 50 ms, 469/s | p50 0.9 ms, p99 696 ms, 1,065/s | p50 3.0 ms, p99 7.5 ms, **20,701/s** |
+| artist, `url-rels` | 1.2 KB (13 KB) | p50 0.16 ms, p99 29 ms, 3,011/s | p50 0.13 ms, p99 13 ms, 5,506/s | p50 2.8 ms, p99 5.9 ms, **22,057/s** |
+
+What the figures say:
+
+- **Heron's load is far below these rates.** Each Heron install sends at most one MusicBrainz request every 1.2 s (its rate limiter).
+- **`genres` costs reads**: one genre document per recording, label, release group and artist the release shows, so the second lookup answers fewer requests a second than the first, though its answers are half the size (no artist credits). On the largest releases (box sets of thousands of tracks) it is the slowest answer Reprise gives.
+- **The server's anonymous memory reached 2.8 GB** on the largest releases at 64 connections, against 0.56 GB and 0.65 GB for the two release lookups on random releases. The render budget (1 GB) counts the stored documents, not the genre documents read on top nor what the allocator keeps after an answer. It stays at 2.8 GB afterwards: memory kept by the allocator, which squeezes the page cache in a 4 GB server. To look into before the first deployment: count the genre reads in the budget, and an allocator that returns memory, or fewer arenas.
+- A few one-connection runs have a p99 near 1 s while their p50 stays under 2 ms (release, first lookup; artist, `artist-rels`): single slow answers, not explained yet. The oracle run measures again.
 
 ## Not in M2
 
