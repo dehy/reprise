@@ -87,28 +87,74 @@ caa cover_art_archive.cover_art_type id:l type_id:i
 caa cover_art_archive.art_type id:i name parent:i child_order:i description gid:u
 ";
 
+/// Entity types with aliases, annotations and tags: all but genre (a genre
+/// lookup ignores `inc=`) and url.
+pub const ANNOTATED: [&str; 11] = [
+    "area",
+    "artist",
+    "event",
+    "instrument",
+    "label",
+    "place",
+    "recording",
+    "release",
+    "release_group",
+    "series",
+    "work",
+];
+
+/// Entity types with ratings, besides release groups (`release_group_meta`).
+pub const RATED: [&str; 6] = ["artist", "event", "label", "place", "recording", "work"];
+
+/// The tables that have the same layout for each entity type, in the
+/// format of `TABLES`.
+fn per_entity() -> String {
+    let mut spec = String::from(
+        "derived annotation id:i editor:i text changelog created\nderived tag id:i name ref_count:i\n",
+    );
+    for e in ANNOTATED {
+        spec += &format!(
+            "core {e}_alias id:i {e}:i name locale edits_pending:i last_updated type:i sort_name \
+             begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s \
+             end_date_day:s primary_for_locale:b ended:b\n\
+             core {e}_alias_type id:i name parent:i child_order:i description gid:u\n\
+             derived {e}_annotation {e}:i annotation:i\n\
+             derived {e}_tag {e}:i tag:i count:i last_updated\n"
+        );
+    }
+    for e in RATED {
+        let extra = if e == "event" {
+            " event_art_presence"
+        } else {
+            ""
+        };
+        spec += &format!("derived {e}_meta id:i rating:s rating_count:i{extra}\n");
+    }
+    spec
+}
+
 pub struct Table {
-    pub archive: &'static str,
+    pub archive: String,
     /// The file name in the dump, like `cover_art_archive.cover_art`.
-    pub file: &'static str,
-    pub columns: Vec<(&'static str, &'static str)>,
+    pub file: String,
+    pub columns: Vec<(String, &'static str)>,
 }
 
 impl Table {
     /// The DuckDB table: the file name without its PostgreSQL schema.
-    pub fn name(&self) -> &'static str {
-        self.file.rsplit('.').next().unwrap_or(self.file)
+    pub fn name(&self) -> &str {
+        self.file.rsplit('.').next().unwrap_or(&self.file)
     }
 }
 
 pub fn tables() -> Vec<Table> {
-    TABLES
+    format!("{TABLES}{}", per_entity())
         .lines()
         .filter(|l| !l.is_empty())
         .map(|line| {
             let mut words = line.split(' ');
-            let archive = words.next().unwrap_or_default();
-            let file = words.next().unwrap_or_default();
+            let archive = words.next().unwrap_or_default().to_owned();
+            let file = words.next().unwrap_or_default().to_owned();
             let columns = words
                 .map(|c| {
                     let (name, ty) = c.split_once(':').unwrap_or((c, ""));
@@ -120,7 +166,7 @@ pub fn tables() -> Vec<Table> {
                         "u" => "UUID",
                         _ => "VARCHAR",
                     };
-                    (name, ty)
+                    (name.to_owned(), ty)
                 })
                 .collect();
             Table {
@@ -205,7 +251,7 @@ pub fn load(db: &duckdb::Connection, dir: &Path) -> Result<()> {
           ELSE x END;",
     )?;
     for t in tables() {
-        let path = dir.join("mbdump").join(t.file);
+        let path = dir.join("mbdump").join(&t.file);
         check_columns(&path, t.columns.len())?;
         let spec: Vec<String> = t
             .columns
@@ -256,10 +302,10 @@ mod tests {
     #[test]
     fn every_table_is_well_formed() {
         let tables = tables();
-        assert!(tables.len() > 60);
+        assert_eq!(tables.len(), 118);
         for t in &tables {
             assert!(
-                ["core", "derived", "caa"].contains(&t.archive),
+                ["core", "derived", "caa"].contains(&t.archive.as_str()),
                 "{}",
                 t.file
             );

@@ -31,6 +31,7 @@
 ## Progress
 
 1. **Server and `inc=` checks** (done): `reprise-server` serves the 13 lookups, merged MBIDs, `genre/all`, the errors and the headers. It accepts and refuses `inc=` values exactly as musicbrainz.org did on 2026-12-10 ([lookups](../compatibility.md#lookups)): about 80 throttled requests with an unknown MBID, since MusicBrainz checks `inc=` before the lookup. Releases answer `artist-credits`, `labels`, `media`, `recordings` and `release-groups`; recordings and release groups answer `artist-credits`. The other values answer 501 for now. The builder now adds a medium's `id`, a track's recording `first-release-date`, an artist credit's `country`, and the `artist-credit` of recordings and release groups: snapshots built by M1 lack them and must be rebuilt.
+2. **`inc=` tables** (in progress): the builder loads the alias, annotation, tag and rating tables of every entity type that has them (52 more tables, all of the same layout per entity type). Where their data goes in the snapshot is decided by the measurements below.
 
 ## Not in M2
 
