@@ -73,23 +73,19 @@ The server (from M2) will search the documents first and, on a miss, the redirec
 
 ## Misc stores
 
-`<entity>.misc` holds what `inc=aliases`, `annotation`, `tags`, `genres` and `ratings` add to a lookup: a document store like the entity's own, with the same MBIDs, read only when one of those values is asked for. Every entity type has one except genres (a genre lookup ignores `inc=`) and urls (none of these values applies).
+`<entity>.misc` holds what `inc=genres` adds to a release lookup, for the release and the entities it shows: a document store with their MBIDs, read only when `genres` is asked for. Releases, release groups, recordings, labels and artists have one.
 
 ```json
-{"aliases": [{"name": "…", "sort-name": "…", "locale": "de", "type": "Artist name", "type-id": "…",
-              "primary": true, "begin": null, "end": null, "ended": false}],
- "annotation": "…", "tags": [{"name": "rock", "count": 3}],
- "genres": [{"id": "…", "name": "rock", "disambiguation": "", "count": 3}],
- "rating": {"votes-count": 48, "value": 4.55}}
+{"genres": [{"id": "…", "name": "rock", "disambiguation": "", "count": 3}]}
 ```
 
-Only entities with at least one alias, annotation, positive tag or vote have a document; the server answers the others with the empty values (`[]`, `null`, `{"votes-count": 0, "value": null}`). `rating` exists only for the entity types MusicBrainz lets users rate: artist, event, label, place, recording, release group and work.
+Only entities with at least one genre have a document; the server answers the others with `[]`. Until format 2.0 these stores also held aliases, annotations, tags and ratings, for every entity type.
 
-They are stores of their own, not keys of the entity's document, so a lookup without these values reads and decompresses no more than before, and the server can put the `id` in front of the stored bytes without parsing them. On the 2026-12-05 dump they are 2.5 GB of JSON before compression ([measurements](roadmap/m2-lookups.md#measurements)).
+They are stores of their own, not keys of the entity's document, so a lookup without these values reads and decompresses no more than before, and the server can put the `id` in front of the stored bytes without parsing them. With every misc value, on the 2026-12-05 dump, they were 2.5 GB of JSON before compression ([measurements](roadmap/m2-lookups.md#measurements)).
 
 ## Relationship stores
 
-`<entity>.rels` holds what the 13 `<entity>-rels` values add: for each entity with relationships, the list of them in MusicBrainz's order ([compatibility](compatibility.md#lookups)), each with its target's short form embedded, as the [linked-entity decision](decisions.md) asks. Every entity type has one except genres, whose lookup ignores `inc=`.
+`artist.rels` holds what `artist-rels` and `url-rels` add: for each artist with relationships to artists or urls, the list of them in MusicBrainz's order ([compatibility](compatibility.md#lookups)), each with its target's short form embedded, as the [linked-entity decision](decisions.md) asks. Until format 2.0 every entity type had one, with every target type.
 
 ```json
 [{"type": "member of band", "type-id": "…", "direction": "backward", "begin": null, "end": null, "ended": false,
@@ -98,19 +94,7 @@ They are stores of their own, not keys of the entity's document, so a lookup wit
   "type": "Person", "type-id": "…", "country": "GB"}}]
 ```
 
-The server keeps the relationships whose target type was asked for, and removes the targets' `artist-credit` unless `inc=artist-credits` is asked for too. The `-level-rels` values read the same stores for the release group, recordings and works a document names, at request time: stored per release, they would take 53 GB (recordings) and 500 GB (works) of JSON ([measured](roadmap/m2-lookups.md#size-of-the-inc-data)).
-
-`cardinality.json` lists the relationship types whose ends are not both "few" (cardinality 0), as type MBID → `[first end, second end]`: `work-level-rels` shows only the relationships its work has few of. A store of its own, like the misc stores: relationships are the largest `inc=` data (53 GB of JSON before compression on the 2026-12-05 dump), and most lookups do not ask for them.
-
-## Linked lists
-
-The linked lists of `inc=` ([compatibility](compatibility.md#lookups)) each have a store, named after the entity and the list: `artist.recordings`, `artist.releases`, `artist.va-releases` (with `various-artists`), `artist.release-groups`, `artist.works`, `label.releases`, `recording.releases` and `release-group.releases`. Each holds, for every entity with a non-empty list, the whole list in MusicBrainz's order, with what `type=` and `status=` filter on, as the [linked-entity decision](decisions.md) asks: a list of MBIDs for recordings and works, of `[MBID, status, primary type, [secondary types]]` for releases and `[MBID, primary type, [secondary types]]` for release groups, names in lowercase as `type=` and `status=` write them.
-
-```json
-[["0a9b6c1e-…", "official", "album", []], ["5d3f2b7a-…", "promotion", "single", ["live"]]]
-```
-
-The server filters the list, takes the first 25, and reads their own documents for their summaries (and their misc documents if `inc=` asks for aliases, tags or genres).
+The server keeps the relationships whose target type was asked for.
 
 ## Manifest
 
@@ -118,7 +102,7 @@ The server filters the list, takes the first 25, and reads their own documents f
 
 ```json
 {
-  "format": "1.4",
+  "format": "2.0",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -136,7 +120,7 @@ The server filters the list, takes the first 25, and reads their own documents f
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
 
-Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`; **1.4** (M2) adds the linked lists. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`; **1.4** (M2) adds the linked lists; **2.0** (M2) keeps only what Heron's queries read: artist and release documents and redirects, genres in the misc stores, `artist.rels` with artist and url targets. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
 
 ## Measured against SQLite
 
@@ -164,6 +148,4 @@ The same principles (built once, sorted, memory-mapped, immutable) apply to the 
 
 | Part | Shape | Milestone |
 |---|---|---|
-| **Browse indexes** | Sorted (linked entity, sort key) → MBID, so a page of results is a range read | M5 |
-| **Secondary keys** | Sorted disc ID, ISRC, ISWC and URL → MBIDs | M5 |
-| **Search** | One Tantivy full-text index per entity type, with MusicBrainz's field names | M6 |
+| **Search** | One Tantivy full-text index for releases and one for recordings, with MusicBrainz's field names | M3 |

@@ -1,6 +1,6 @@
 # Reprise
 
-**A lightweight, read-only server compatible with the [MusicBrainz](https://musicbrainz.org) web service (`/ws/2`), written in Rust.**
+**A lightweight, read-only server for the [MusicBrainz](https://musicbrainz.org) queries [Heron Broadcaster](https://github.com/dehy/heron-broadcaster) makes, answering them as the MusicBrainz web service (`/ws/2`) does. Written in Rust.**
 
 *Reprise*: a passage played again. Reprise plays the MusicBrainz API again, from the MusicBrainz data dumps, on a fraction of the hardware.
 
@@ -12,7 +12,9 @@
 
 Running your own MusicBrainz mirror today ([musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker)) means PostgreSQL, Solr, Redis and the Perl server: about **350 GB of disk and 16 GB of RAM**. The public service at musicbrainz.org is rate limited to one request per second.
 
-Most API users only **read**. Reading needs neither a relational database that accepts edits nor a full edit history. Reprise:
+[Heron Broadcaster](https://github.com/dehy/heron-broadcaster) identifies a radio library's tracks against MusicBrainz, one request per second at most. Reprise is its companion: it serves the six kinds of requests Heron sends, with the same answers as musicbrainz.org for the same dump, so Heron only changes its base URL.
+
+Heron only **reads**. Reading needs neither a relational database that accepts edits nor a full edit history. Reprise:
 
 1. **builds** an immutable, compact, read-optimised snapshot from each twice-weekly MusicBrainz dump, once, on a temporary machine;
 2. **stores** it in object storage;
@@ -24,12 +26,12 @@ Targets: **under 60 GB of disk and 2 GB of RAM** for the server, single-digit mi
 
 | | |
 |---|---|
-| Lookups | `/ws/2/<entity>/<mbid>?inc=…` for every core entity type |
-| Browse | `/ws/2/<entity>?<linked-entity>=<mbid>&limit=&offset=` |
-| Search | `/ws/2/<entity>?query=…` (Lucene syntax, same fields) |
-| Other lookups | `discid`, `isrc`, `iswc`, `url?resource=` |
-| Formats | XML (default) and JSON (`fmt=json` or `Accept: application/json`) |
-| Not covered | Submissions (tags, ratings, ISRCs, barcodes), collections, anything that needs a MusicBrainz account |
+| Release lookups | `/ws/2/release/<mbid>?inc=…` with `artist-credits`, `labels`, `recordings`, `isrcs`, `genres`, `release-groups` |
+| Artist lookups | `/ws/2/artist/<mbid>?inc=…` with `artist-rels`, `url-rels` |
+| Release search | `/ws/2/release?query=…` on `release` and `artist` |
+| Recording search | `/ws/2/recording?query=…` on `recording`, `artist`, `release`, `status`, `primarytype`, `comment`, `rgid`, `reid` |
+| Format | JSON (`fmt=json` or `Accept: application/json`) |
+| Not covered | Everything else: other entity types and `inc=` values, browse, XML, cover art, submissions, anything that needs a MusicBrainz account |
 
 Details: [API compatibility](docs/compatibility.md).
 

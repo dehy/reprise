@@ -1,6 +1,6 @@
 # Reprise documentation
 
-Reprise serves the MusicBrainz web service (`/ws/2`, read-only) from a compact snapshot built from the MusicBrainz data dumps. See the root [README](../README.md) for the why.
+Reprise serves the MusicBrainz queries [Heron Broadcaster](https://github.com/dehy/heron-broadcaster) makes, as the MusicBrainz web service (`/ws/2`) answers them, from a compact snapshot built from the MusicBrainz data dumps. See the root [README](../README.md) for the why.
 
 These files are also published as the project site, [dehy.github.io/reprise](https://dehy.github.io/reprise/).
 

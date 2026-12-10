@@ -1,31 +1,27 @@
-# M2: Lookups, JSON
+# M2: Heron's lookups, JSON
 
-`reprise-server` answers `/ws/2/<entity>/<mbid>` in JSON, with every `inc=` MusicBrainz allows, from a snapshot built by M1. A client that sends `fmt=json` or `Accept: application/json` to musicbrainz.org gets the same answer from Reprise, for the same dump. The rules are those of the [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API#Lookups); [compatibility](../compatibility.md) is the contract.
+`reprise-server` answers the release and artist lookups [Heron Broadcaster](https://github.com/dehy/heron-broadcaster) makes, in JSON, from a snapshot built by M1. Heron gets the same answer from Reprise as from musicbrainz.org, for the same dump.
+
+Until 2026-12-10, M2 covered every entity type with every `inc=`. The product owner then scoped Reprise to Heron's queries ([decisions](../decisions.md)): what was built beyond them (items 1 to 5 of [progress](#progress)) is removed in item 6. The rules are those of the [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API#Lookups); [compatibility](../compatibility.md) is the contract.
 
 ## Scope
 
-1. **`reprise-server`** (binary crate): opens one snapshot directory, checks its manifest (sizes, format version), and serves it read-only. Swapping snapshots is M3.
-2. **Lookups** of the 13 entity types by MBID:
-   - a merged MBID answers with the current entity, through the redirects;
-   - `fmt=json` and `Accept: application/json` select JSON. A request that would get XML (the default) answers `406` until M4.
-3. **Every `inc=` of a lookup**, as the API documents them:
-   - **subqueries**: `artist` → `recordings`, `releases`, `release-groups`, `works`; `label` → `releases`; `recording` → `releases`, `release-groups`; `release` → `labels`, `recordings`, `release-groups`; `release-group` → `releases`. At most 25 linked entities, in MusicBrainz's order for each list, filtered first by `type=` and `status=` where the API allows them;
-   - **switches on subqueries**: `artist-credits`, `media`, `discids`, `isrcs`, `various-artists`;
-   - **misc**: `aliases`, `annotation`, `tags`, `ratings`, `genres`;
-   - **relationships**: the 13 `<entity>-rels`, and `recording-level-rels`, `release-group-level-rels`, `work-level-rels`.
-4. **`/ws/2/genre/all`**, with `limit` and `offset`, and its `fmt=txt` form.
-5. **Errors** as MusicBrainz sends them, status and body: malformed MBID, unknown MBID, an `inc=` the entity does not allow, an authenticated `inc=` (`user-tags`, `user-ratings`, `user-genres`, `user-collections`).
-6. **Headers**: `X-Reprise-Dump`, `ETag` from the dump id, `Cache-Control`.
-7. **Builder**: the data the `inc=` values need (aliases, annotations, tags, genres, ratings, relationships, linked entities), in the snapshot format, documented in [snapshot format](../snapshot-format.md).
-8. **Oracle and corpus** (see [How we test it](../compatibility.md#how-we-test-it)): a MusicBrainz mirror loaded with the same dump as the snapshot under test, and a corpus of lookups. For each entity type: random MBIDs, every allowed `inc=` alone and the common combinations, and the edge cases (merged MBIDs, Various Artists, a release with hundreds of tracks, entities without any optional field, non-Latin scripts).
+1. **`reprise-server`** (binary crate): opens one snapshot directory, checks its manifest (sizes, format version), and serves it read-only. Swapping snapshots is M4.
+2. **Lookups**, `fmt=json` or `Accept: application/json` (a request that would get XML answers `406`), merged MBIDs answering with the current entity through the redirects:
+   - `release` with any combination of `artist-credits`, `labels`, `recordings`, `isrcs`, `genres`, `release-groups`; Heron sends `recordings+artist-credits+release-groups` and `labels+recordings+isrcs+genres+release-groups`;
+   - `artist` with `artist-rels`, `url-rels`, or both.
+3. **Errors** as MusicBrainz sends them, status and body: malformed MBID, unknown MBID, an `inc=` the entity does not allow, an authenticated `inc=`. Every other request MusicBrainz answers gets `501` ([known differences](../compatibility.md#known-differences)).
+4. **Headers**: `X-Reprise-Dump`, `ETag` from the dump id, `Cache-Control`.
+5. **Builder**: only the data these lookups need, in snapshot format 2.0 ([snapshot format](../snapshot-format.md)).
+6. **Oracle and corpus** (see [How we test it](../compatibility.md#how-we-test-it)): a MusicBrainz mirror loaded with the same dump as the snapshot under test, and Heron's four lookups on random MBIDs and the edge cases (merged MBIDs, Various Artists, a release with hundreds of tracks, entities without any optional field, non-Latin scripts).
 
 ## Acceptance criteria
 
 - [ ] The corpus answers the same on Reprise and on the oracle, after normalising what may legitimately differ (key order, lists MusicBrainz calls unordered, like aliases). Every other difference is fixed or recorded in [known differences](../compatibility.md#known-differences).
 - [ ] The derived values listed in [compatibility](../compatibility.md#documents) are confirmed against the oracle, or corrected.
 - [ ] Every error case of the scope has a test that checks status and body against a recorded oracle response.
-- [ ] CI starts the server on the fixture snapshot and checks a lookup of each entity type, a merged MBID and each error case.
-- [ ] Measured on the real snapshot, on the machine shape of the reference deployment: lookup latency p50 and p99 with and without `inc=`, throughput, and the server's anonymous memory under load. The README's targets are confirmed or corrected.
+- [ ] CI starts the server on the fixture snapshot and checks Heron's four lookups, a merged MBID and each error case.
+- [ ] Measured on the real snapshot, on the machine shape of the reference deployment: latency p50 and p99 of Heron's four lookups, throughput, and the server's anonymous memory under load. The README's targets are confirmed or corrected.
 - [ ] `docs/architecture.md` describes the server as built.
 
 ## Progress
@@ -35,7 +31,9 @@
 3. **Random-access reads** (done): the store maps its files with `MADV_RANDOM`. The first load test showed the kernel reading 345 KB around each lookup; see [measurements](#measurements).
 4. **Relationships** (done): the 13 `<entity>-rels` from one relationship store per entity type ([snapshot format](../snapshot-format.md#relationship-stores)), targets embedded, in MusicBrainz's order and collation. Shapes and order from real lookups on 2026-12-10 and from reading `musicbrainz-server` ([lookups](../compatibility.md#lookups)). Snapshot format 1.2; the server refuses older snapshots with a message to rebuild them. `artist-credits` is now accepted on every entity type: it adds their artist credits to recording, release and release-group targets. Measured on the real dump ([build](#build), [lookups](#relationship-lookups)): 12.4 GB more and 37 more minutes of build. MusicBrainz's dump leaves empty tables out (20 link tables), which the builder now loads as empty. `recording-level-rels`, `release-group-level-rels` and `work-level-rels` are assembled at request time from the same stores, as MusicBrainz loads them (500 recordings at most, works only with the relationships they have few of); snapshot format 1.3 adds the relationship types' cardinalities for them. Built and tested on fixtures; their cost on the real snapshot is measured with the rest.
 
-5. **Linked entities** (in progress): the linked lists of `inc=` from one store per list ([snapshot format](../snapshot-format.md#linked-lists)), in MusicBrainz's order for each list, read from `musicbrainz-server` and checked against real lookups on 2026-12-10 ([lookups](../compatibility.md#lookups)). The 25 shown are read from their own documents, as the product owner chose on 2026-12-10 ([decisions](../decisions.md)). Snapshot format 1.4; the builder computes the names' sort keys in MusicBrainz's collation for the lists that sort on them. Built and tested on fixtures; their cost on the real snapshot is measured with the rest. Then the switches `discids` and `isrcs`. To check against the oracle: MusicBrainz serializes relationship targets with the request's `inc=`, so a release target may get a `release-group` with `inc=release-groups`, and a release-group target `"releases": []` with `inc=releases`; Reprise does not add them.
+5. **Linked entities** (done, then removed by item 6): the linked lists of `inc=` from one store per list, in MusicBrainz's order for each list, read from `musicbrainz-server` and checked against real lookups on 2026-12-10 ([lookups](../compatibility.md#lookups)). The 25 shown are read from their own documents, as the product owner chose on 2026-12-10 ([decisions](../decisions.md)). Snapshot format 1.4; the builder computes the names' sort keys in MusicBrainz's collation for the lists that sort on them. Built and tested on fixtures; their cost on the real snapshot is measured with the rest.
+
+6. **Heron's scope** (to do): remove what Heron does not ask for, from the builder, the snapshot and the server: lookups of the other 11 entity types, `genre/all`, aliases, annotations, tags and ratings, relationships other than an artist's to artists and urls, relationship levels and linked lists. Add `isrcs` on a release's recordings, and `genres` on the entities a release shows. Snapshot format 2.0. Then measure the smaller snapshot and the build on the real dump.
 
 ## Measurements
 
@@ -125,14 +123,13 @@ So each group has its own store, read only when asked for, and the entity docume
 
 ## Not in M2
 
-- XML (M4), browse and the other lookups (`discid`, `isrc`, `iswc`, `url?resource=`: M5), search (M6).
-- Pulling and swapping snapshots, the container image, the public instance (M3).
-- `inc=collections` on a release: collections belong to editors and are not in the dumps the snapshot uses. To decide with the oracle's answer: empty list, or a recorded difference.
+- Search (M3).
+- Pulling and swapping snapshots, the container image, the test instance (M4).
 
 ## Choices
 
 - **HTTP stack**: `axum` on `tokio`, settled in review (see [decisions](../decisions.md)). `tokio` is already used by the builder; `hyper` alone would mean writing routing, query parsing and content negotiation by hand.
-- **Where `inc=` data lives**: in separate stores per group (misc data, relationships, linked entities), read only when asked for, settled by the [measurements](#measurements).
-- **Sort order**: MusicBrainz sorts relationship targets and `genre/all` with an ICU collation (numbers by value, lowercase first). Reprise computes the same sort keys with `icu_collator` (ICU4X, from the Unicode Consortium; its data is compiled in), approved by the product owner on 2026-12-10. Byte order would put `Series 21` before `Series 9`.
+- **Where `inc=` data lives**: in separate stores per group (genres, relationships), read only when asked for, settled by the [measurements](#measurements).
+- **Sort order**: MusicBrainz sorts relationship targets with an ICU collation (numbers by value, lowercase first). Reprise computes the same sort keys with `icu_collator` (ICU4X, from the Unicode Consortium; its data is compiled in), approved by the product owner on 2026-12-10. Byte order would put `Series 21` before `Series 9`.
 - **Relationship targets are embedded**, as the [linked-entity decision](../decisions.md) asks: a lookup with `-rels` reads one document. Storing target MBIDs only would make the relationship stores 44 % of their size (about 7 GB less, [measured](#build)) but costs one lookup per target at request time (188 for an artist at p99, 81,396 for the largest), and cold lookups are what limits the server. The decision stands.
 - **The oracle is paid**: a temporary machine running [musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker) with the dump loaded into PostgreSQL, for as long as the corpus runs. The server and the `inc=` data are built on fixtures first; the machine is created only once the corpus is ready, after the product owner's approval, like the M1 run.
