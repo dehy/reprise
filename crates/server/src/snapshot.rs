@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use reprise_snapshot::collation;
 use reprise_snapshot::manifest::Manifest;
 use reprise_snapshot::redirects::Redirects;
 use reprise_snapshot::store::Store;
@@ -82,7 +83,7 @@ impl Snapshot {
     }
 }
 
-/// Every genre, sorted by name.
+/// Every genre, sorted by name in MusicBrainz's collation.
 fn genres(store: &Store) -> Result<Vec<Genre>> {
     let mut reader = store.reader()?;
     let mut genres = Vec::with_capacity(store.len());
@@ -99,7 +100,6 @@ fn genres(store: &Store) -> Result<Vec<Genre>> {
             disambiguation: text("disambiguation"),
         });
     }
-    // shortcut: byte order of the names; MusicBrainz's collation is checked against the oracle in M2.
-    genres.sort_by(|a, b| a.name.cmp(&b.name));
+    genres.sort_by_cached_key(|g| (collation::sort_key(&g.name), g.name.clone()));
     Ok(genres)
 }

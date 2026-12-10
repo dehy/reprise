@@ -292,9 +292,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let release = r#"{"title":"R","artist-credit":[{"name":"A"}],"label-info":[],"release-group":{"title":"G","artist-credit":[{"name":"A"}]},"media":[{"position":1,"track-count":1,"track-offset":0,"tracks":[{"title":"T","artist-credit":[{"name":"A"}],"recording":{"title":"T","artist-credit":[{"name":"A"}]}}]}]}"#;
         let genres = [
-            ("44444444-4444-4444-8444-444444444441", "rock"),
+            ("44444444-4444-4444-8444-444444444441", "rock 10"),
             ("44444444-4444-4444-8444-444444444442", "ambient"),
-            ("44444444-4444-4444-8444-444444444443", "jazz"),
+            ("44444444-4444-4444-8444-444444444443", "rock 9"),
         ];
         for (entity, _) in ENTITIES {
             let mut docs: Vec<(String, String)> = match entity {
@@ -542,7 +542,8 @@ mod tests {
             .iter()
             .map(|g| g["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["jazz", "rock"]);
+        // Numbers by value, as MusicBrainz sorts them.
+        assert_eq!(names, ["rock 9", "rock 10"]);
         let (_, _, body) = get("/ws/2/genre/all?fmt=json&limit=0", None).await;
         assert_eq!(json(&body)["genres"].as_array().unwrap().len(), 3);
         let (_, _, body) = get("/ws/2/genre/all?fmt=json&offset=7", None).await;
@@ -553,6 +554,6 @@ mod tests {
         let (status, headers, body) = get("/ws/2/genre/all?limit=1", Some("text/plain")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers["content-type"], "text/plain; charset=utf-8");
-        assert_eq!(body, "ambient\njazz\nrock");
+        assert_eq!(body, "ambient\nrock 9\nrock 10");
     }
 }

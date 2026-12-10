@@ -104,15 +104,24 @@ What each `inc=` adds to a release, from real lookups on 2026-12-10:
 
 What `aliases`, `annotation`, `tags`, `genres` and `ratings` add, from real lookups of every entity type on 2026-12-10:
 
-- `aliases`: a list, each with `name`, `sort-name`, `locale`, `type`, `type-id`, `primary`, `begin`, `end`, `ended`. `primary` is `true` or `false` for an alias with a locale, `null` without one. Reprise orders them by name; MusicBrainz's order is checked against the oracle, as the list is unordered in its schema.
+- `aliases`: a list, each with `name`, `sort-name`, `locale`, `type`, `type-id`, `primary`, `begin`, `end`, `ended`. `primary` is `true` or `false` for an alias with a locale, `null` without one. Sorted by name; aliases with the same name keep the order MusicBrainz loads them in: by locale (none last), primary first, begin date, end date (unknown last), then sort name.
 - `annotation`: the text of the latest annotation; `null` when there never was one, or when the last edit removed the text (stored as `NULL`: 4,569 artists in the 2026-12-05 dump, measured on C.I.A.); `""` when the last edit left it empty.
 - `tags`: `name` and `count`, sorted by name. Tags voted down to zero or below are left out (Various Artists has 53 of them in the dump, and none in its answer).
 - `genres`: the tags whose name is a genre's name, with the genre's `id`, `name` and `disambiguation`, and the tag's `count`, sorted by name; the same tags are left out.
 - `ratings`: `rating`, `{"votes-count": n, "value": v}`, the stored rating divided by 20 (91 gives 4.55), `{"votes-count": 0, "value": null}` without votes. Only artists, events, labels, places, recordings, release groups and works have it: on an area or a release, `inc=ratings` is accepted and adds nothing.
 
-These keys appear only when their `inc=` value is asked for. MusicBrainz sorts names with its own collation; Reprise sorts the UTF-8 bytes, to be compared with the oracle.
+These keys appear only when their `inc=` value is asked for. Alias, tag and genre names are compared character by character (`musicbrainz-server` sorts them in Perl), which is the UTF-8 byte order.
 
-`/ws/2/genre/all` lists every genre by name, 25 per page by default: `limit=0` also means 25, and a `limit` above 100 means 100. A page past the end is empty and reports the offset as `genre-count`. `fmt=txt` (or `Accept: text/plain`) gives every name, one per line with no final newline, and ignores `limit` and `offset`.
+What the 13 `<entity>-rels` add, from real lookups of an artist, a recording, a work, an event, a release and a release group on 2026-12-10, and from reading `musicbrainz-server`:
+
+- `relations`: a list, each with `type` and `type-id` (the relationship type), `direction`, `begin`, `end`, `ended`, `attributes` (their names), `attribute-values` (name → text, for attributes that take one), `attribute-ids` (name → id), `source-credit` and `target-credit` (`""` when none), `target-type`, and the target under the key `target-type` names. `target-type` writes `release_group` with an underscore. `attribute-credits` (name → credited text) is there only when one of the attributes can be credited, and `ordering-key` only when the relationship has a position, like a part of a series.
+- `direction` is `forward` when the entity is the relationship's first end, `backward` when it is the second. A relationship between two entities of the same type is seen from both of them: `forward` from one, `backward` from the other.
+- The target is the short form MusicBrainz nests elsewhere: an artist with `id`, `name`, `sort-name`, `disambiguation`, `type`, `type-id`, `country`; an area with its `type` and `type-id` and, when it has some, `iso-3166-1-codes`; a label with `id`, `name`, `sort-name`, `disambiguation`, `type`, `type-id`, `label-code`; a place with `id`, `name`, `disambiguation`, `type`, `type-id`, `address`, `coordinates` and its `area` (with its type); a recording with `id`, `title`, `disambiguation`, `length`, `video`; a release as its lookup without `asin` and `cover-art-archive`; an event, a genre, an instrument, a release group, a series, a url and a work as their lookups. Recordings, releases and release groups have their `artist-credit` only when `inc=artist-credits` is asked for too.
+- **Order**: by target type, in alphabetical order (`area`, `artist`, … `work`), then by relationship type name, begin date, end date (unknown dates last), `ended`, the target's name (an artist's sort name, a url's address) in MusicBrainz's collation, then by internal id.
+
+**MusicBrainz's collation** (`COLLATE musicbrainz`) is ICU's root order with numbers compared by value and lowercase first: `Series 9` comes before `Series 21`. Reprise computes ICU sort keys with the same settings (`icu_collator`) for relationship targets and `genre/all`. Its ICU data may be a different version than the oracle's PostgreSQL: the corpus shows whether any name sorts differently.
+
+`/ws/2/genre/all` lists every genre by name in MusicBrainz's collation, 25 per page by default: `limit=0` also means 25, and a `limit` above 100 means 100. A page past the end is empty and reports the offset as `genre-count`. `fmt=txt` (or `Accept: text/plain`) gives every name, one per line with no final newline, and ignores `limit` and `offset`.
 
 ## Errors
 

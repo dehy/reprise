@@ -87,13 +87,26 @@ Only entities with at least one alias, annotation, positive tag or vote have a d
 
 They are stores of their own, not keys of the entity's document, so a lookup without these values reads and decompresses no more than before, and the server can put the `id` in front of the stored bytes without parsing them. On the 2026-12-05 dump they are 2.5 GB of JSON before compression ([measurements](roadmap/m2-lookups.md#measurements)).
 
+## Relationship stores
+
+`<entity>.rels` holds what the 13 `<entity>-rels` values add: for each entity with relationships, the list of them in MusicBrainz's order ([compatibility](compatibility.md#lookups)), each with its target's short form embedded, as the [linked-entity decision](decisions.md) asks. Every entity type has one except genres, whose lookup ignores `inc=`.
+
+```json
+[{"type": "member of band", "type-id": "…", "direction": "backward", "begin": null, "end": null, "ended": false,
+  "attributes": [], "attribute-values": {}, "attribute-ids": {}, "source-credit": "", "target-credit": "",
+  "target-type": "artist", "artist": {"id": "…", "name": "…", "sort-name": "…", "disambiguation": "",
+  "type": "Person", "type-id": "…", "country": "GB"}}]
+```
+
+The server keeps the relationships whose target type was asked for, and removes the targets' `artist-credit` unless `inc=artist-credits` is asked for too. A store of its own, like the misc stores: relationships are the largest `inc=` data (53 GB of JSON before compression on the 2026-12-05 dump), and most lookups do not ask for them.
+
 ## Manifest
 
 `manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
 
 ```json
 {
-  "format": "1.1",
+  "format": "1.2",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -111,7 +124,7 @@ They are stores of their own, not keys of the entity's document, so a lookup wit
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
 
-Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores. A server that serves `inc=` misc values cannot open a 1.0 snapshot: it is missing their files.
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
 
 ## Measured against SQLite
 

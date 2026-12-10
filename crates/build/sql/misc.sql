@@ -15,7 +15,12 @@ LEFT JOIN (
     'primary': CASE WHEN a.locale IS NOT NULL THEN a.primary_for_locale END,
     'begin': d(a.begin_date_year, a.begin_date_month, a.begin_date_day),
     'end': d(a.end_date_year, a.end_date_month, a.end_date_day), 'ended': a.ended
-  } ORDER BY a.name, a.id)) AS v
+  -- By name; ties in the order MusicBrainz loads aliases in (sort name in
+  -- byte order here, in its collation there: a tie that deep is rare).
+  } ORDER BY a.name, a.locale NULLS LAST, a.primary_for_locale DESC,
+    a.begin_date_year NULLS LAST, a.begin_date_month NULLS LAST, a.begin_date_day NULLS LAST,
+    a.end_date_year NULLS LAST, a.end_date_month NULLS LAST, a.end_date_day NULLS LAST,
+    a.sort_name, a.id)) AS v
   FROM {t}_alias a
   LEFT JOIN {t}_alias_type ty ON ty.id = a.type
   WHERE a.{t} IN (SELECT id FROM c)

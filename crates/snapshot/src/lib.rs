@@ -2,6 +2,7 @@
 
 //! The snapshot format shared by `reprise-build` and `reprise-server`.
 
+pub mod collation;
 pub mod manifest;
 pub mod redirects;
 pub mod store;

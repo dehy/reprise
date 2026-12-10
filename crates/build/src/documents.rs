@@ -303,12 +303,20 @@ mod tests {
 
         let misc = doc(&out, "artist.misc", "0a000000-0000-4000-8000-000000000001");
         assert_eq!(manifest.counts["artist.misc"], 2);
-        assert_eq!(misc["aliases"][0]["name"], "Backslash Band");
-        assert_eq!(misc["aliases"][0]["primary"], Value::Null);
-        assert_eq!(misc["aliases"][0]["type"], "Search hint");
-        assert_eq!(misc["aliases"][1]["name"], "Die Back\\Slash Band");
+        // The same name twice: the one with a locale first, as MusicBrainz loads them.
         assert_eq!(
-            (&misc["aliases"][1]["primary"], &misc["aliases"][1]["begin"]),
+            (
+                &misc["aliases"][0]["locale"],
+                &misc["aliases"][0]["primary"]
+            ),
+            (&json!("en"), &json!(true))
+        );
+        assert_eq!(misc["aliases"][1]["name"], "Backslash Band");
+        assert_eq!(misc["aliases"][1]["primary"], Value::Null);
+        assert_eq!(misc["aliases"][1]["type"], "Search hint");
+        assert_eq!(misc["aliases"][2]["name"], "Die Back\\Slash Band");
+        assert_eq!(
+            (&misc["aliases"][2]["primary"], &misc["aliases"][2]["begin"]),
             (&json!(true), &json!("1995"))
         );
         assert_eq!(misc["annotation"], "Second version.\nTwo lines.");
