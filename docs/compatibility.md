@@ -105,7 +105,7 @@ What each `inc=` adds to a release, from real lookups on 2026-12-10:
 What `aliases`, `annotation`, `tags`, `genres` and `ratings` add, from real lookups of every entity type on 2026-12-10:
 
 - `aliases`: a list, each with `name`, `sort-name`, `locale`, `type`, `type-id`, `primary`, `begin`, `end`, `ended`. `primary` is `true` or `false` for an alias with a locale, `null` without one. Reprise orders them by name; MusicBrainz's order is checked against the oracle, as the list is unordered in its schema.
-- `annotation`: the text of the latest annotation, `null` when there never was one, `""` when the last edit emptied it.
+- `annotation`: the text of the latest annotation; `null` when there never was one, or when the last edit removed the text (stored as `NULL`: 4,569 artists in the 2026-12-05 dump, measured on C.I.A.); `""` when the last edit left it empty.
 - `tags`: `name` and `count`, sorted by name. Tags voted down to zero or below are left out (Various Artists has 53 of them in the dump, and none in its answer).
 - `genres`: the tags whose name is a genre's name, with the genre's `id`, `name` and `disambiguation`, and the tag's `count`, sorted by name; the same tags are left out.
 - `ratings`: `rating`, `{"votes-count": n, "value": v}`, the stored rating divided by 20 (91 gives 4.55), `{"votes-count": 0, "value": null}` without votes. Only artists, events, labels, places, recordings, release groups and works have it: on an area or a release, `inc=ratings` is accepted and adds nothing.

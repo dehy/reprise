@@ -329,6 +329,7 @@ mod tests {
         assert_eq!(jane["rating"], json!({"votes-count": 0, "value": null}));
         let song = doc(&out, "work.misc", "3a000000-0000-4000-8000-000000000001");
         assert_eq!(song["rating"]["value"].to_string(), "5");
+        assert_eq!(song["annotation"], Value::Null);
         assert_eq!(manifest.counts["release.misc"], 0);
 
         let release = doc(&out, "release", "7e000000-0000-4000-8000-000000000001");

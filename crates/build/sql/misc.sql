@@ -21,9 +21,10 @@ LEFT JOIN (
   WHERE a.{t} IN (SELECT id FROM c)
   GROUP BY 1
 ) al ON al.id = x.id
--- The latest annotation: annotation ids grow with each edit.
+-- The latest annotation: annotation ids grow with each edit. Its text is
+-- NULL when the last edit removed it, and MusicBrainz then answers null.
 LEFT JOIN (
-  SELECT e.{t} AS id, arg_max(n.text, n.id) AS v
+  SELECT e.{t} AS id, arg_max_null(n.text, n.id) AS v
   FROM {t}_annotation e
   JOIN annotation n ON n.id = e.annotation
   WHERE e.{t} IN (SELECT id FROM c)

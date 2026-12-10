@@ -36,17 +36,18 @@
 
 ## Measurements
 
-Dump `20261205-002220`, measured on 2026-12-10 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, `reprise-build` and `reprise-server` at commit `bb8f480` (item 1), plus `MADV_RANDOM` for the second load test. Instance deleted afterwards.
+Dump `20261205-002220`, measured on 2026-12-10 on a temporary Scaleway POP2-8C-32G (8 vCPU, 32 GB RAM), 250 GB SBS block volume (15K IOPS), Ubuntu 24.04, `reprise-build` and `reprise-server` at commit `bb8f480` (item 1), plus `MADV_RANDOM` for the second load test, then at `dc10c0f` for the misc stores. Instance deleted afterwards.
 
 ### Build
 
 | Step | Time |
 |---|---|
 | `fetch` (the mirror was slower than for M1) | 21 min 15 s |
-| `build`, all 13 entity types | **27 min 19 s** (M1: 23 min 5 s) |
+| `build`, all 13 entity types, at `bb8f480` | **27 min 19 s** (M1: 23 min 5 s) |
 | of which releases | 17 min 7 s |
+| `build` with the misc stores, at `dc10c0f` | **29 min 49 s** |
 
-The release documents now look up each track recording's first release date: that is most of the 4 extra minutes. The snapshot grew from 12.6 GB to **16 GB**, mostly in recordings (2.91 GB to 5.03 GB), which now hold their artist credit. Both costs are candidates for later work: one subquery shared by recordings and releases, and artist credits stored once and referenced.
+The release documents now look up each track recording's first release date: that is most of the 4 extra minutes. The snapshot grew from 12.6 GB to **16.4 GB**, mostly in recordings (2.91 GB to 5.03 GB), which now hold their artist credit. The misc stores add 2 min 30 s and **0.73 GB** (8.0 million documents, 0.28 GB of them for recordings): **17.1 GB** in all, snapshot format 1.1. Both costs are candidates for later work: one subquery shared by recordings and releases, and artist credits stored once and referenced.
 
 ### Lookups
 
@@ -65,8 +66,11 @@ The release documents now look up each track recording's first release date: tha
 | url, 1 connection, next 30 s | p50 66 µs, p99 0.21 ms, 13,469/s | p50 1.3 ms, p99 106 ms, 826/s |
 | url, 64 connections | p50 1.5 ms, p99 2.8 ms, 43,221/s | p50 1.5 ms, p99 15 ms, **39,904/s** |
 | work, label, 64 connections (not rerun) | 44,641–44,832/s, p99 2.6 ms | |
+| artist with `inc=aliases+annotation+tags+genres+ratings`, 64 connections | | p50 2.0 ms, p99 3.7 ms, **31,732/s** |
+| release, the same `inc=`, 64 connections | | p50 6.6 ms, p99 70 ms, 9,454/s |
+| recording, the same `inc=`, 64 connections | | p50 2.5 ms, p99 122 ms, 22,812/s |
 
-Before the fix, the disk read 600 MB/s for a few hundred lookups a second: 345 KB per read. After, 4 KB per read. The fix has a cost on stores that fit in memory: read-ahead used to load them in a few large reads, so their first minute of lookups is now slower (urls: 826 a second with one connection instead of 13,469, until their pages are in memory). Under load they keep their throughput, and the stores that do not fit gain 16 to 45 times: the fix stays. Warming the indexes at start (`MADV_WILLNEED`) could recover the first minute; to measure with snapshot swaps in M3. With one connection, p99 still reaches 0.4–1 s on releases and recordings after the fix, probably reclaim stalls when the cgroup is full; to look at with the server's own memory. The server holds **40 to 83 MB** of anonymous memory after these runs.
+The misc values cost a second read and parsing the document: a quarter of the throughput on artists and recordings, an eighth on releases. Before the fix, the disk read 600 MB/s for a few hundred lookups a second: 345 KB per read. After, 4 KB per read. The fix has a cost on stores that fit in memory: read-ahead used to load them in a few large reads, so their first minute of lookups is now slower (urls: 826 a second with one connection instead of 13,469, until their pages are in memory). Under load they keep their throughput, and the stores that do not fit gain 16 to 45 times: the fix stays. Warming the indexes at start (`MADV_WILLNEED`) could recover the first minute; to measure with snapshot swaps in M3. With one connection, p99 still reaches 0.4–1 s on releases and recordings after the fix, probably reclaim stalls when the cgroup is full; to look at with the server's own memory. The server holds **40 to 83 MB** of anonymous memory after these runs.
 
 ### Size of the `inc=` data
 
@@ -84,7 +88,7 @@ Measured in DuckDB on the dump's tables: per entity, the number of items and an 
 | `work-level-rels` of a release, if stored per release | 500 GB | 2.0 million | 199,010 (82 MB) |
 | linked entities, as MBIDs (16 bytes each) | 3.2 GB | | a label with 554,768 releases; an artist with 228,418 recordings |
 
-So each group has its own store, read only when asked for, and the entity documents stay as they are: relationships alone are 53 GB of JSON, against 16 GB for the whole snapshot compressed, and the misc data, small per entity, would make every lookup read and parse more for values most requests do not ask for. Recording- and work-level relationships are assembled when asked for, from the recording and work relationships, never stored per release. Linked entities need the full lists, since `type=` and `status=` filter them before the 25 are taken.
+So each group has its own store, read only when asked for, and the entity documents stay as they are: relationships alone are 53 GB of JSON, against 16.4 GB for the whole snapshot compressed, and the misc data, small per entity, would make every lookup read and parse more for values most requests do not ask for. Recording- and work-level relationships are assembled when asked for, from the recording and work relationships, never stored per release. Linked entities need the full lists, since `type=` and `status=` filter them before the 25 are taken.
 
 ## Not in M2
 
