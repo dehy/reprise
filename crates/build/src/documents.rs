@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use reprise_snapshot::manifest::Manifest;
 use reprise_snapshot::redirects::RedirectWriter;
 use reprise_snapshot::store::{StoreWriter, train_dictionary};
-use reprise_snapshot::{collation, parse_mbid};
+use reprise_snapshot::{CARDINALITY, collation, parse_mbid};
 
 use crate::tables;
 use serde::Deserialize;
@@ -94,7 +94,22 @@ pub fn build(db: &duckdb::Connection, id: &str, work: &Path, out: &Path) -> Resu
             );
         }
     }
+    cardinality(db, out)?;
     Manifest::write(out, id, counts)?;
+    Ok(())
+}
+
+/// Writes the relationship types' cardinalities, which `work-level-rels`
+/// needs: a work shows only the relationships its end has few of.
+fn cardinality(db: &duckdb::Connection, out: &Path) -> Result<()> {
+    let mut stmt = db.prepare(
+        "SELECT gid::VARCHAR, entity0_cardinality, entity1_cardinality FROM link_type \
+         WHERE entity0_cardinality <> 0 OR entity1_cardinality <> 0",
+    )?;
+    let types: BTreeMap<String, [i16; 2]> = stmt
+        .query_map([], |r| Ok((r.get(0)?, [r.get(1)?, r.get(2)?])))?
+        .collect::<Result<_, _>>()?;
+    std::fs::write(out.join(CARDINALITY), serde_json::to_vec(&types)?)?;
     Ok(())
 }
 
@@ -511,6 +526,12 @@ mod tests {
         assert_eq!(series[0]["direction"], "backward");
         assert_eq!(series[0]["release_group"]["title"], "First Album");
         assert_eq!(manifest.counts["release.rels"], 0);
+        let cardinality: Value =
+            serde_json::from_slice(&std::fs::read(out.join("cardinality.json")).unwrap()).unwrap();
+        assert_eq!(
+            cardinality,
+            json!({"17000000-0000-4000-8000-000000000006": [0, 1]})
+        );
         assert!(!manifest.counts.contains_key("genre.rels"));
 
         let release = doc(&out, "release", "7e000000-0000-4000-8000-000000000001");

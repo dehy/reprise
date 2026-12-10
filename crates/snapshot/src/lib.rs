@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 
 use sha2::Digest;
 
+/// The file of the relationship types whose ends are not both "few"
+/// (cardinality 0): type MBID → `[first end, second end]`.
+pub const CARDINALITY: &str = "cardinality.json";
+
 /// An MBID in its 16-byte binary form. Byte order sorts like the text form.
 pub type Mbid = [u8; 16];
 

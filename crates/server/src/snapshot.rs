@@ -3,7 +3,7 @@
 //! The open snapshot: per entity type, a store of documents, a redirect
 //! table and, for most types, stores of `inc=` misc data and relationships.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -11,7 +11,7 @@ use reprise_snapshot::collation;
 use reprise_snapshot::manifest::Manifest;
 use reprise_snapshot::redirects::Redirects;
 use reprise_snapshot::store::Store;
-use reprise_snapshot::{Mbid, format_mbid};
+use reprise_snapshot::{CARDINALITY, Mbid, format_mbid};
 
 use crate::inc::ENTITIES;
 
@@ -32,7 +32,7 @@ pub struct Found {
 }
 
 /// The oldest snapshot format with every store this server reads.
-const MIN_FORMAT_MINOR: u32 = 2;
+const MIN_FORMAT_MINOR: u32 = 3;
 
 pub struct Genre {
     pub id: String,
@@ -45,6 +45,9 @@ pub struct Snapshot {
     entities: BTreeMap<&'static str, Entity>,
     /// Every genre, by name: `/ws/2/genre/all` pages through them.
     pub genres: Vec<Genre>,
+    /// Relationship type MBID → the cardinality of its two ends, for those
+    /// not 0 on both.
+    cardinality: HashMap<String, [u8; 2]>,
 }
 
 impl Snapshot {
@@ -78,10 +81,15 @@ impl Snapshot {
             entities.insert(name, entity);
         }
         let genres = genres(&entities["genre"].store)?;
+        let path = dir.join(CARDINALITY);
+        let bytes = std::fs::read(&path).with_context(|| path.display().to_string())?;
+        let cardinality =
+            serde_json::from_slice(&bytes).with_context(|| path.display().to_string())?;
         Ok(Self {
             dump: manifest.dump,
             entities,
             genres,
+            cardinality,
         })
     }
 
@@ -105,6 +113,21 @@ impl Snapshot {
             misc: read(&e.misc, misc)?,
             rels: read(&e.rels, rels)?,
         }))
+    }
+
+    /// The relationships of `id`, an MBID a document names (never a merged
+    /// one): none if it has none.
+    pub fn rels(&self, entity: &str, id: &Mbid) -> Result<Option<Vec<u8>>> {
+        match self.entities.get(entity).and_then(|e| e.rels.as_ref()) {
+            Some(store) => Ok(store.reader()?.get(id)?),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether end `end` (0 or 1) of relationship type `type_id` has few of
+    /// them (cardinality 0), so MusicBrainz loads them from that end.
+    pub fn few(&self, type_id: &str, end: usize) -> bool {
+        self.cardinality.get(type_id).is_none_or(|c| c[end] == 0)
     }
 }
 
@@ -139,13 +162,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("manifest.json"),
-            r#"{"format": "1.1", "dump": "20261205-002220", "counts": {}, "files": []}"#,
+            r#"{"format": "1.2", "dump": "20261205-002220", "counts": {}, "files": []}"#,
         )
         .unwrap();
         let error = Snapshot::open(&dir).err().unwrap().to_string();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(
-            error.contains("format 1.1") && error.contains("rebuild"),
+            error.contains("format 1.2") && error.contains("rebuild"),
             "{error}"
         );
     }

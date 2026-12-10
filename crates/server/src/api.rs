@@ -207,15 +207,48 @@ async fn lookup_reply(
     };
     let size =
         f.doc.len() + f.misc.as_ref().map_or(0, Vec::len) + f.rels.as_ref().map_or(0, Vec::len);
-    let _permit = reserve(size).await;
+    let mut reader = Reader {
+        snapshot: Arc::clone(snapshot),
+        runtime: tokio::runtime::Handle::current(),
+        permit: Some(reserve(size).await),
+        bytes: size,
+    };
     // Parsing a large document takes long: off the async workers too.
-    tokio::task::spawn_blocking(move || inc::render(&entity, &f, &incs))
+    let body = tokio::task::spawn_blocking(move || inc::render(&entity, &f, &incs, &mut reader))
         .await
-        .map(|body| Reply::ok(JSON, body))
-        .map_err(|e| {
-            eprintln!("render: {e}");
-            Reply::error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
-        })
+        .map_err(anyhow::Error::from)
+        .and_then(|body| body);
+    body.map(|body| Reply::ok(JSON, body)).map_err(|e| {
+        eprintln!("render: {e:#}");
+        Reply::error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+    })
+}
+
+/// Reads what the `-level-rels` values need from the snapshot, growing the
+/// answer's memory reservation by each document read.
+struct Reader {
+    snapshot: Arc<Snapshot>,
+    runtime: tokio::runtime::Handle,
+    permit: Option<SemaphorePermit<'static>>,
+    bytes: usize,
+}
+
+impl inc::Levels for Reader {
+    fn rels(&mut self, entity: &str, id: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        let doc = self.snapshot.rels(entity, &parse_mbid(id)?)?;
+        if let Some(doc) = &doc {
+            self.bytes += doc.len();
+            // Give the reservation back before asking for the larger one:
+            // two answers growing at once must not wait on each other.
+            self.permit = None;
+            self.permit = Some(self.runtime.block_on(reserve(self.bytes)));
+        }
+        Ok(doc)
+    }
+
+    fn few(&self, type_id: &str, end: usize) -> bool {
+        self.snapshot.few(type_id, end)
+    }
 }
 
 async fn genre_all(
@@ -304,6 +337,11 @@ mod tests {
     const MERGED: &str = "22222222-2222-4222-8222-222222222222";
     const RELEASE: &str = "33333333-3333-4333-8333-333333333333";
     const UNKNOWN: &str = "3f2c4b1e-6c4a-4b8e-9b9e-1c2d3e4f5a6b";
+    const GROUP: &str = "55555555-5555-4555-8555-555555555555";
+    const RECORDING: &str = "66666666-6666-4666-8666-666666666666";
+    const WORK: &str = "77777777-7777-4777-8777-777777777777";
+    /// A relationship type with many on its work end, like a performance.
+    const PERFORMANCE: &str = "88888888-8888-4888-8888-888888888888";
 
     /// A snapshot with one artist (and a merged MBID pointing to it) with
     /// misc data, one release and three genres.
@@ -317,7 +355,7 @@ mod tests {
             std::env::temp_dir().join(format!("reprise-server-api-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let release = r#"{"title":"R","artist-credit":[{"name":"A"}],"label-info":[],"release-group":{"title":"G","artist-credit":[{"name":"A"}]},"media":[{"position":1,"track-count":1,"track-offset":0,"tracks":[{"title":"T","artist-credit":[{"name":"A"}],"recording":{"title":"T","artist-credit":[{"name":"A"}]}}]}]}"#;
+        let release = r#"{"title":"R","artist-credit":[{"name":"A"}],"label-info":[],"release-group":{"id":"55555555-5555-4555-8555-555555555555","title":"G","artist-credit":[{"name":"A"}]},"media":[{"position":1,"track-count":1,"track-offset":0,"tracks":[{"title":"T","artist-credit":[{"name":"A"}],"recording":{"id":"66666666-6666-4666-8666-666666666666","title":"T","artist-credit":[{"name":"A"}]}}]}]}"#;
         let genres = [
             ("44444444-4444-4444-8444-444444444441", "rock 10"),
             ("44444444-4444-4444-8444-444444444442", "ambient"),
@@ -354,6 +392,28 @@ mod tests {
             }
             if entity != "genre" {
                 let mut w = StoreWriter::create(&dir, &format!("{entity}.rels"), &[], 3).unwrap();
+                let performance = format!(
+                    r#"{{"type":"performance","type-id":"{PERFORMANCE}","direction":"forward","target-type":"work","work":{{"id":"{WORK}","title":"W"}}}}"#
+                );
+                let level = match entity {
+                    "release-group" => Some((
+                        GROUP,
+                        r#"[{"type":"part of","target-type":"series","series":{"name":"S"}}]"#
+                            .to_owned(),
+                    )),
+                    "recording" => Some((RECORDING, format!("[{performance}]"))),
+                    "work" => Some((
+                        WORK,
+                        format!(
+                            r#"[{{"type":"composer","direction":"backward","target-type":"artist","artist":{{"name":"C"}}}},
+                        {{"type":"performance","type-id":"{PERFORMANCE}","direction":"backward","target-type":"recording","recording":{{"title":"T"}}}}]"#
+                        ),
+                    )),
+                    _ => None,
+                };
+                if let Some((id, rels)) = level {
+                    w.add(parse_mbid(id).unwrap(), rels.as_bytes()).unwrap();
+                }
                 if entity == "artist" {
                     let rels = r#"[{"type":"member of band","target-type":"artist","artist":{"name":"M"}},
                         {"type":"performer","target-type":"recording","recording":{"title":"T","artist-credit":[{"name":"A"}]}},
@@ -370,6 +430,11 @@ mod tests {
             }
             r.finish().unwrap();
         }
+        std::fs::write(
+            dir.join("cardinality.json"),
+            format!(r#"{{"{PERFORMANCE}": [0, 1]}}"#),
+        )
+        .unwrap();
         Manifest::write(&dir, "20261205-002220", BTreeMap::new()).unwrap();
         Arc::new(Snapshot::open(&dir).unwrap())
     }
@@ -484,6 +549,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn adds_the_relationships_at_each_level() {
+        let release = |inc: &str| {
+            let uri = format!("/ws/2/release/{RELEASE}?fmt=json&inc={inc}");
+            async move { json(&get(&uri, None).await.2) }
+        };
+        let all = "recordings+release-groups+series-rels+work-rels+artist-rels+recording-rels";
+        let doc = release(&format!(
+            "{all}+recording-level-rels+release-group-level-rels+work-level-rels"
+        ))
+        .await;
+        assert_eq!(doc["relations"], serde_json::json!([]));
+        assert_eq!(doc["release-group"]["relations"][0]["type"], "part of");
+        let rels = &doc["media"][0]["tracks"][0]["recording"]["relations"];
+        assert_eq!(rels[0]["type"], "performance");
+        // The work keeps its composer, not its performances: it has many of them.
+        let work = &rels[0]["work"]["relations"];
+        assert_eq!(work.as_array().unwrap().len(), 1);
+        assert_eq!(work[0]["type"], "composer");
+        // Each level only when asked for, and only with the entities it applies to.
+        let doc = release(all).await;
+        assert!(doc["release-group"].get("relations").is_none());
+        assert!(
+            doc["media"][0]["tracks"][0]["recording"]
+                .get("relations")
+                .is_none()
+        );
+        let doc = release("recordings+recording-level-rels+work-rels").await;
+        let rels = &doc["media"][0]["tracks"][0]["recording"]["relations"];
+        assert!(rels[0]["work"].get("relations").is_none());
+        let doc = release("recording-level-rels+release-group-level-rels+artist-rels").await;
+        assert!(doc.get("media").is_none() && doc.get("release-group").is_none());
+    }
+
+    #[tokio::test]
     async fn answers_errors_like_musicbrainz() {
         let error = |msg: &str| serde_json::json!({"error": msg, "help": HELP});
         for (uri, status, msg) in [
@@ -595,7 +694,7 @@ mod tests {
             "A"
         );
         // Valid, but its data is not built yet; and with media, needs releases.
-        let (status, _, _) = get(&uri("recording-level-rels"), None).await;
+        let (status, _, _) = get(&uri("collections"), None).await;
         assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
         let (status, _, _) = get(
             &format!("/ws/2/artist/{ARTIST}?fmt=json&inc=releases+media"),

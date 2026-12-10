@@ -3,7 +3,7 @@
 //! `inc=`: which values each lookup allows, and how a stored document is cut
 //! down to the ones a request asked for.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use axum::http::StatusCode;
 use reprise_snapshot::format_mbid;
@@ -143,8 +143,8 @@ const RATED: [&str; 7] = [
 ];
 
 /// The `inc=` values whose data the snapshot holds today, besides `MISC`,
-/// the 13 `-rels` and `artist-credits` (whose data comes with what it
-/// applies to). The others are valid but answer 501 until the builder makes
+/// the 13 `-rels`, the 3 `-level-rels` and `artist-credits` (whose data
+/// comes with what it applies to). The others are valid but answer 501 until the builder makes
 /// their data.
 const SUPPORTED: [(&str, &str); 1] = [("release", "labels media recordings release-groups")];
 
@@ -233,6 +233,7 @@ pub fn parse(entity: &str, params: &[(String, String)]) -> Result<BTreeSet<Strin
         !MISC.iter().any(|(m, _)| m == *i)
             && !RELS.contains(i)
             && **i != "artist-credits"
+            && !i.ends_with("-level-rels")
             && !listed(&SUPPORTED, entity, i)
     }) {
         return Err((
@@ -253,25 +254,40 @@ pub fn wants_rels(incs: &BTreeSet<String>) -> bool {
     incs.iter().any(|i| RELS.contains(&i.as_str()))
 }
 
+/// What the `-level-rels` values read beyond the lookup's own documents.
+pub trait Levels {
+    /// The stored relationships of `entity` `id` (an MBID as text): none if
+    /// it has none.
+    fn rels(&mut self, entity: &str, id: &str) -> anyhow::Result<Option<Vec<u8>>>;
+    /// Whether end `end` (0 or 1) of relationship type `type_id` has few
+    /// of them (cardinality 0).
+    fn few(&self, type_id: &str, end: usize) -> bool;
+}
+
 /// The response body: the stored document with its `id`, without the keys of
 /// the `inc=` values the request did not ask for, and with those of the misc
-/// document and the relationships it asked for.
-pub fn render(entity: &str, found: &Found, incs: &BTreeSet<String>) -> Vec<u8> {
+/// document and the relationships it asked for, at every level asked for.
+pub fn render(
+    entity: &str,
+    found: &Found,
+    incs: &BTreeSet<String>,
+    levels: &mut dyn Levels,
+) -> anyhow::Result<Vec<u8>> {
     let id = format_mbid(&found.id);
     let doc = &found.doc[..];
     let trimmed = matches!(entity, "recording" | "release" | "release-group");
     if !trimmed && !wants_misc(incs) && !wants_rels(incs) {
         // Documents are JSON objects: put the id first without parsing them.
         let Some(rest) = doc.strip_prefix(b"{") else {
-            return doc.to_vec();
+            return Ok(doc.to_vec());
         };
         let comma = if rest.starts_with(b"}") { "" } else { "," };
         let mut out = format!("{{\"id\":\"{id}\"{comma}").into_bytes();
         out.extend_from_slice(rest);
-        return out;
+        return Ok(out);
     }
     let Ok(Value::Object(mut doc)) = serde_json::from_slice::<Value>(doc) else {
-        return doc.to_vec();
+        return Ok(doc.to_vec());
     };
     trim(entity, &mut doc, incs);
     let mut misc = match found.misc.as_deref().map(serde_json::from_slice::<Value>) {
@@ -297,9 +313,136 @@ pub fn render(entity: &str, found: &Found, incs: &BTreeSet<String>) -> Vec<u8> {
             _ => Vec::new(),
         };
         doc.insert("relations".to_owned(), Value::Array(relations(rels, incs)));
+        add_levels(entity, &mut doc, incs, levels)?;
     }
     doc.insert("id".to_owned(), Value::String(id));
-    serde_json::to_vec(&doc).unwrap_or_default()
+    Ok(serde_json::to_vec(&doc)?)
+}
+
+/// Adds the `-level-rels` asked for, as MusicBrainz loads them: the
+/// relationships of a release's release group and of its recordings, then
+/// those of the works that these and the entity's own relationships point to.
+fn add_levels(
+    entity: &str,
+    doc: &mut Map<String, Value>,
+    incs: &BTreeSet<String>,
+    levels: &mut dyn Levels,
+) -> anyhow::Result<()> {
+    let has = |i: &str| incs.contains(i);
+    if entity == "release"
+        && has("release-groups")
+        && has("release-group-level-rels")
+        && let Some(Value::Object(group)) = doc.get_mut("release-group")
+    {
+        let rels = rels_of(levels, "release-group", group, incs)?;
+        group.insert("relations".to_owned(), Value::Array(rels));
+    }
+    if entity == "release" && has("recordings") && has("recording-level-rels") {
+        let recordings: Vec<&mut Map<String, Value>> = doc
+            .get_mut("media")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m.get_mut("tracks")?.as_array_mut())
+            .flatten()
+            .filter_map(|t| t.get_mut("recording")?.as_object_mut())
+            .collect();
+        let distinct = recordings
+            .iter()
+            .filter_map(|r| r.get("id")?.as_str())
+            .collect::<BTreeSet<_>>()
+            .len();
+        // MusicBrainz loads them for releases of at most 500 recordings.
+        if distinct <= 500 {
+            let mut seen: HashMap<String, Vec<Value>> = HashMap::new();
+            for recording in recordings {
+                let id = recording
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if !seen.contains_key(&id) {
+                    let rels = rels_of(levels, "recording", recording, incs)?;
+                    seen.insert(id.clone(), rels);
+                }
+                recording.insert("relations".to_owned(), Value::Array(seen[&id].clone()));
+            }
+        }
+    }
+    if has("work-level-rels") {
+        let mut seen = HashMap::new();
+        for value in doc.values_mut() {
+            add_work_rels(value, incs, levels, &mut seen)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives every work target found in `value` its own relationships, but only
+/// those its end has few of: a work does not list all its recordings.
+fn add_work_rels(
+    value: &mut Value,
+    incs: &BTreeSet<String>,
+    levels: &mut dyn Levels,
+    seen: &mut HashMap<String, Vec<Value>>,
+) -> anyhow::Result<()> {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                add_work_rels(item, incs, levels, seen)?;
+            }
+        }
+        Value::Object(object) if object.get("target-type") == Some(&json!("work")) => {
+            // The work's own relationships are not expanded further.
+            let Some(Value::Object(work)) = object.get_mut("work") else {
+                return Ok(());
+            };
+            let id = work
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if !seen.contains_key(&id) {
+                let rels = rels_of(levels, "work", work, incs)?
+                    .into_iter()
+                    .filter(|rel| {
+                        let end = usize::from(rel.get("direction") != Some(&json!("forward")));
+                        let type_id = rel.get("type-id").and_then(Value::as_str).unwrap_or("");
+                        levels.few(type_id, end)
+                    })
+                    .collect();
+                seen.insert(id.clone(), rels);
+            }
+            work.insert("relations".to_owned(), Value::Array(seen[&id].clone()));
+        }
+        Value::Object(object) => {
+            for item in object.values_mut() {
+                add_work_rels(item, incs, levels, seen)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The relationships of the `entity` that `object` is, of the target types
+/// asked for.
+fn rels_of(
+    levels: &mut dyn Levels,
+    entity: &str,
+    object: &Map<String, Value>,
+    incs: &BTreeSet<String>,
+) -> anyhow::Result<Vec<Value>> {
+    let Some(id) = object.get("id").and_then(Value::as_str) else {
+        return Ok(Vec::new());
+    };
+    match levels.rels(entity, id)? {
+        Some(bytes) => match serde_json::from_slice(&bytes)? {
+            Value::Array(rels) => Ok(relations(rels, incs)),
+            _ => Ok(Vec::new()),
+        },
+        None => Ok(Vec::new()),
+    }
 }
 
 /// The relationships whose target type the request asks for. Their

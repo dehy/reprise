@@ -98,7 +98,9 @@ They are stores of their own, not keys of the entity's document, so a lookup wit
   "type": "Person", "type-id": "…", "country": "GB"}}]
 ```
 
-The server keeps the relationships whose target type was asked for, and removes the targets' `artist-credit` unless `inc=artist-credits` is asked for too. A store of its own, like the misc stores: relationships are the largest `inc=` data (53 GB of JSON before compression on the 2026-12-05 dump), and most lookups do not ask for them.
+The server keeps the relationships whose target type was asked for, and removes the targets' `artist-credit` unless `inc=artist-credits` is asked for too. The `-level-rels` values read the same stores for the release group, recordings and works a document names, at request time: stored per release, they would take 53 GB (recordings) and 500 GB (works) of JSON ([measured](roadmap/m2-lookups.md#size-of-the-inc-data)).
+
+`cardinality.json` lists the relationship types whose ends are not both "few" (cardinality 0), as type MBID → `[first end, second end]`: `work-level-rels` shows only the relationships its work has few of. A store of its own, like the misc stores: relationships are the largest `inc=` data (53 GB of JSON before compression on the 2026-12-05 dump), and most lookups do not ask for them.
 
 ## Manifest
 
@@ -106,7 +108,7 @@ The server keeps the relationships whose target type was asked for, and removes 
 
 ```json
 {
-  "format": "1.2",
+  "format": "1.3",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -124,7 +126,7 @@ The server keeps the relationships whose target type was asked for, and removes 
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
 
-Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
 
 ## Measured against SQLite
 

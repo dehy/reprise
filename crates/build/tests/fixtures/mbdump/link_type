@@ -3,3 +3,4 @@
 3	\N	0	17000000-0000-4000-8000-000000000003	artist	url	official homepage	d	p	rp	lp	2020-01-01 00:00:00+00	f	t	0	0
 4	\N	0	17000000-0000-4000-8000-000000000004	release_group	series	part of	d	p	rp	lp	2020-01-01 00:00:00+00	f	t	0	0
 5	\N	0	17000000-0000-4000-8000-000000000005	artist	recording	instrument	d	p	rp	lp	2020-01-01 00:00:00+00	f	t	0	0
+6	\N	0	17000000-0000-4000-8000-000000000006	recording	work	performance	d	p	rp	lp	2020-01-01 00:00:00+00	f	t	0	1
