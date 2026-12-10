@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use reprise_snapshot::parse_mbid;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::inc;
 use crate::snapshot::Snapshot;
@@ -19,6 +20,24 @@ const HELP: &str = "For usage, please see: https://musicbrainz.org/development/m
 const BAD_FORMAT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<error><text>Invalid format. Either set an Accept header (recognized mime types are application/json and application/xml), or include a fmt= argument in the query string (valid values for fmt are json and xml).</text><text>For usage, please see: https://musicbrainz.org/development/mmd</text></error>\n";
 const JSON: &str = "application/json; charset=utf-8";
 const CACHE_CONTROL: &str = "public, max-age=3600";
+
+/// Memory, in MiB, that answers being built may use together. Parsing and
+/// writing a document back takes about 10 times its size (measured on a
+/// 62 MB relationship document: 609 MB), and the largest is 39 MB.
+const RENDER_BUDGET_MIB: u32 = 1024;
+static RENDER_BUDGET: Semaphore = Semaphore::const_new(RENDER_BUDGET_MIB as usize);
+
+/// Waits until the answer to `bytes` of stored documents fits in the budget;
+/// one larger than the whole budget waits for it all.
+async fn reserve(bytes: usize) -> SemaphorePermit<'static> {
+    let mib = (bytes.saturating_mul(10) >> 20).clamp(1, RENDER_BUDGET_MIB as usize) as u32;
+    // The semaphore is never closed.
+    #[allow(clippy::expect_used)]
+    RENDER_BUDGET
+        .acquire_many(mib)
+        .await
+        .expect("open semaphore")
+}
 
 type Params = Query<Vec<(String, String)>>;
 
@@ -168,24 +187,35 @@ async fn lookup_reply(
     // Reads fault pages in from disk: keep them off the async workers.
     let (misc, rels) = (inc::wants_misc(&incs), inc::wants_rels(&incs));
     let found = tokio::task::spawn_blocking(move || s.lookup(&e, &id, misc, rels)).await;
-    match found {
-        Ok(Ok(Some(f))) => Ok(Reply::ok(JSON, inc::render(&entity, &f, &incs))),
-        Ok(Ok(None)) => Err(Reply::error(StatusCode::NOT_FOUND, "Not Found")),
+    let f = match found {
+        Ok(Ok(Some(f))) => f,
+        Ok(Ok(None)) => return Err(Reply::error(StatusCode::NOT_FOUND, "Not Found")),
         Ok(Err(e)) => {
             eprintln!("{entity} lookup: {e:#}");
-            Err(Reply::error(
+            return Err(Reply::error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal Server Error",
-            ))
+            ));
         }
         Err(e) => {
             eprintln!("{entity} lookup: {e}");
-            Err(Reply::error(
+            return Err(Reply::error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Internal Server Error",
-            ))
+            ));
         }
-    }
+    };
+    let size =
+        f.doc.len() + f.misc.as_ref().map_or(0, Vec::len) + f.rels.as_ref().map_or(0, Vec::len);
+    let _permit = reserve(size).await;
+    // Parsing a large document takes long: off the async workers too.
+    tokio::task::spawn_blocking(move || inc::render(&entity, &f, &incs))
+        .await
+        .map(|body| Reply::ok(JSON, body))
+        .map_err(|e| {
+            eprintln!("render: {e}");
+            Reply::error(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+        })
 }
 
 async fn genre_all(
@@ -407,6 +437,18 @@ mod tests {
         assert_eq!(release["genres"], serde_json::json!([]));
         assert!(release.get("rating").is_none());
         assert!(release.get("media").is_none());
+    }
+
+    #[tokio::test]
+    async fn large_answers_wait_for_memory() {
+        use std::time::Duration;
+        // A document larger than the budget takes all of it: the next answer waits.
+        let big = super::reserve(256 << 20).await;
+        let next = tokio::time::timeout(Duration::from_millis(50), super::reserve(1000));
+        assert!(next.await.is_err());
+        drop(big);
+        let next = tokio::time::timeout(Duration::from_millis(50), super::reserve(1000));
+        assert!(next.await.is_ok());
     }
 
     #[tokio::test]
