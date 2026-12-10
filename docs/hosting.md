@@ -23,6 +23,12 @@ So object storage is the **source of truth** for snapshots (cheap, durable, shar
 
 It solves sharing one writable file system between several machines. We have nothing to share that object storage does not already share, our data is read-only, and a network file system under a memory-mapped index brings back the latency problem above. It is also still in public beta.
 
+### Can a deployment skip object storage?
+
+Yes. The builder writes to a destination given as a URL, and a local directory (`file:///data/snapshots`) works as well as a bucket (`s3://<bucket>/snapshots`): the same code handles both. A one-machine install builds into a directory and serves from it, at the price of about 110 GB of free disk during a build (dump, DuckDB files and the new snapshot) and a build competing with the server for CPU and memory.
+
+The reference deployment keeps the bucket, for about €1 a month: the builder can be destroyed as soon as it has uploaded, a failed build never touches the snapshot servers are using, several servers pull the same snapshot, and others can run a mirror without building.
+
 ### Could the server read object storage directly?
 
 Later, maybe, for very small or cold deployments: snapshots are immutable, so the server could fetch pages with HTTP range requests and keep a bounded local cache (the way SQLite-over-HTTP projects do). That trades latency for disk. It is listed in [open questions](open-questions.md), not planned.

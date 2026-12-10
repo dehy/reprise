@@ -32,13 +32,13 @@ Target: the snapshot (documents + browse indexes + search index) fits in **under
 
 ## `reprise-build`
 
-Runs on a temporary machine, twice a week, after each dump is published.
+Runs on a temporary machine, twice a week, after each dump is published. It needs `tar`, `bzip2` (or the faster `lbzip2`) and `gpgv` on the machine; DuckDB is built in.
 
-1. **Fetch and verify** the dump files listed above against `SHA256SUMS` and its signature.
-2. **Load** the PostgreSQL `COPY` files (tab-separated) of the tables the API uses into **DuckDB**, embedded and spilling to disk. Aggregations over the largest tables run in chunks of entity ids ([M0](roadmap/m0-spike.md#build)).
-3. **Join** them into the shapes the API reads (below), and write them in MBID order.
-4. **Write** the snapshot to a local directory, then a `manifest.json` (dump date, schema version, file list with SHA-256, entity counts).
-5. **Upload** the directory to object storage under `snapshots/<dump-id>/`, the manifest last. A snapshot without a manifest is incomplete and ignored.
+1. **Fetch and verify** the dump files listed above (`reprise-build fetch --dump latest --dir <dir>`, into `<dir>/<dump-id>/`; an interrupted fetch resumes). `gpgv` checks `SHA256SUMS.asc` against the MusicBrainz dump signing key committed in `crates/build/keys/` (fingerprint `D5E6 3B4B DCCE 1956 4294 8684 B8FC 2375 C777 580F`), then every archive is checked against `SHA256SUMS`. Nothing is loaded from a dump that fails either check.
+2. **Load** (`reprise-build build --dump <dir>/<dump-id> --work <dir> --out <snapshot>`). `tar` unpacks only the 67 tables the documents use, with `lbzip2` when it is installed. The builder checks the dump's `SCHEMA_SEQUENCE` and each file's column count against its own column list (`crates/build/src/tables.rs`), then loads the PostgreSQL `COPY` files into **DuckDB**, embedded and spilling to disk, decoding PostgreSQL's backslash escapes. The unpacked files are deleted once loaded.
+3. **Join** them into the documents described in [compatibility](compatibility.md#documents), one query per entity type (`crates/build/sql/`). Each entity is built in 16 chunks by the first hex digit of the MBID, each chunk sorted: written one after the other, the chunks are in MBID order without a merge. Then the redirects of each entity type.
+4. **Write** the snapshot to a local directory, then a [`manifest.json`](snapshot-format.md#manifest) (dump id, format version, file list with size and SHA-256, entity counts). The output directory must be empty: the manifest lists every file in it.
+5. **Upload** the directory to `<destination>/<dump-id>/`, the manifest last (`reprise-build upload --dir <snapshot> --to <destination>`). A snapshot without a manifest is incomplete and ignored; a dump already published is refused. The destination is a URL: `s3://<bucket>/snapshots` for object storage (credentials from the `AWS_*` environment variables, `AWS_ENDPOINT` for a provider other than AWS), or `file:///<dir>` to skip object storage entirely when the builder and the server share a machine or a disk.
 
 The builder is deterministic: the same dump gives the same snapshot.
 
@@ -55,24 +55,8 @@ A directory, immutable, named by dump id (`20261205-002220`):
 | **Search index** | One full-text index per searchable entity type, with the same field names as MusicBrainz search | Search |
 | **Manifest** | Dump id, schema version, checksums, counts | Server start, health |
 
-Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. The key-value store for documents, redirects, browse indexes and secondary keys is chosen in M1: SQLite as tested in M0 doubled the size of release documents, so a SQLite rowid table with large pages is compared with a minimal immutable format (compressed documents in one file, a sorted MBID → offset index). See [open questions](open-questions.md).
+Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. Documents, redirects, browse indexes and secondary keys use a minimal immutable format of sorted, memory-mapped files, chosen over SQLite in [M1](roadmap/m1-builder.md#store-experiment-results).
 
-What stays out of documents: anything unbounded. An artist does not embed its releases (some have tens of thousands): `inc=releases` on a lookup and browse requests read the browse indexes instead, with MusicBrainz's own limits (25 linked entities on a lookup).
+As built in M1: documents and redirects for the 13 entity types and the manifest, 12.6 GB for the 2026-12-05 dump ([results](roadmap/m1-builder.md#real-run-results)). Browse indexes, secondary keys and search indexes come with M5 and M6.
 
-## `reprise-server`
-
-One process, `axum` on `tokio`.
-
-- **Start**: read the configured snapshot directory, check the manifest, open the stores, then listen. If no local snapshot is present, download the newest complete one from object storage first.
-- **Lookup**: resolve redirects, read one document, keep the parts asked for by `inc=`, serialise to XML or JSON. Expected cost: a few page reads and one decompression.
-- **Browse**: range scan on a browse index (`offset`, `limit` ≤ 100), then one document read per result.
-- **Search**: parse the Lucene query, run it on the entity's index, read the matching documents, return them with `score`, `count` and `offset` like MusicBrainz.
-- **Update**: a background task polls object storage for a newer complete snapshot, downloads it next to the current one, opens and checks it, swaps it in atomically, then deletes the old one. Requests in flight finish on the old snapshot.
-- **Operations**: `/health` (snapshot loaded), `/metrics` (Prometheus: requests, latency, snapshot age), structured logs with `tracing`.
-
-Optional, off by default: a per-IP rate limit for public deployments.
-
-## Not in this design (yet)
-
-- **Hourly replication.** MusicBrainz publishes hourly replication packets. Applying them needs a mutable store, which this design avoids on purpose. Revisit after 1.0 ([open questions](open-questions.md)).
-- **Serving straight from object storage**, without a local copy. Possible later as a "cold" mode with a local cache; see [Hosting](hosting.md#could-the-server-read-object-storage-directly).
+Its files and why each choice makes lookups fast: [Snapshot format](snapshot-format.md).

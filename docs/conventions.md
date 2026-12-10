@@ -4,6 +4,7 @@
 
 - One milestone at a time, in the order of the [roadmap](roadmap/README.md).
 - **Docs first**: the milestone file (scope, acceptance criteria) and the design sections it needs are the first commit of its branch.
+- **Docs move with the code**: a commit that adds or changes a feature updates the docs that describe it in the same commit.
 - At the end of a milestone: demonstrate every acceptance criterion, tick them, update the roadmap status and the root README, and list what was deferred and any new open question.
 - One branch and one pull request per milestone; side changes go in their own branch (a `git worktree` is the easiest way).
 

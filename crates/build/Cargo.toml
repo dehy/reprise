@@ -1,6 +1,6 @@
 [package]
-name = "reprise-spike"
-description = "M0 spike: measures snapshot size and lookup speed. Thrown away after M0."
+name = "reprise-build"
+description = "Builds a Reprise snapshot from a MusicBrainz dump."
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -10,12 +10,15 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-rand.workspace = true
-rusqlite.workspace = true
+object_store.workspace = true
+clap.workspace = true
+duckdb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tantivy.workspace = true
-zstd.workspace = true
+reprise-snapshot.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

@@ -17,6 +17,7 @@ const out = join(root, 'site', 'src', 'content', 'docs', 'docs');
 const ORDER = [
   'README.md',
   'architecture.md',
+  'snapshot-format.md',
   'compatibility.md',
   'decisions.md',
   'hosting.md',

@@ -4,7 +4,6 @@ Raise each one when it becomes relevant, instead of guessing.
 
 | Question | Needed by | Notes |
 |---|---|---|
-| Document store: SQLite, or a custom file format? | M1 | SQLite as tested in M0 (`WITHOUT ROWID`, 4 KB pages) doubles the size of release documents. Compare a rowid table with 64 KB pages against a minimal immutable format (compressed documents + sorted MBID → offset index). Lean: the minimal format. See [M0 results](roadmap/m0-spike.md#document-stores-sqlite-without-rowid-zstd-level-3). |
 | How is the builder started twice a week? | M3 | A scheduled GitHub Actions workflow creating and deleting a Scaleway instance with the `scw` CLI, or Scaleway Serverless Jobs if their disk and RAM limits allow a build. |
 | Are snapshots public? | M3 | Anyone could run a mirror by downloading them, but internet egress beyond 75 GB/month is billed. Maybe a public bucket with a download quota, or torrents. |
 | Public instance: rate limit, caching CDN in front? | M3 | MusicBrainz asks heavy users to run their own mirror; a public Reprise instance may attract that traffic. |

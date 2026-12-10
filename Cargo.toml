@@ -11,11 +11,18 @@ repository = "https://github.com/dehy/reprise"
 
 [workspace.dependencies]
 anyhow = "1.0.105"
-rand = "0.10.4"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+clap = { version = "4.6.10", features = ["derive"] }
+duckdb = { version = "1.20001.0", features = ["bundled"] }
+memmap2 = "0.9.12"
+object_store = { version = "0.14.2", features = ["aws"] }
+reqwest = "0.13.5"
+reprise-snapshot = { path = "crates/snapshot" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
-tantivy = "0.27.0"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+url = "2.5.9"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
 zstd = { version = "0.14.5", features = ["zdict_builder"] }
 
 [workspace.lints.clippy]
