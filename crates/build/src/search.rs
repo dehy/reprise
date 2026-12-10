@@ -57,8 +57,12 @@ pub fn build(db: &duckdb::Connection, work: &Path, out: &Path) -> Result<Vec<(St
                 for (name, raw) in row {
                     let field = schema.get_field(if name == "id" { "mbid" } else { name })?;
                     if name == "hit" {
-                        // As written, in MusicBrainz's key order.
-                        doc.add_text(field, raw.get());
+                        // As written, in MusicBrainz's key order; see search-recording.sql.
+                        doc.add_text(
+                            field,
+                            raw.get()
+                                .replace(r#""video":"reprise:null""#, r#""video":null"#),
+                        );
                         continue;
                     }
                     match serde_json::from_str(raw.get())? {
