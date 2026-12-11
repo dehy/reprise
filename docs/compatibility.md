@@ -21,7 +21,7 @@ Any combination of the `inc=` values above is served, not only Heron's two. Beha
 
 - `inc=` values allowed per entity; an invalid one gives MusicBrainz's 400 error.
 - MBIDs of merged entities answer with the current entity: Heron looks up release MBIDs AcoustID indexed, some merged since.
-- Ordering of lists inside documents and of search results, search scores, `count` and `offset`.
+- Ordering of lists inside documents; `count` and `offset` of searches. Search scores and hit order are not matched: see [searches](#searches).
 - Status codes and error bodies (`400`, `404`, `503`).
 - Format negotiation: JSON with `fmt=json` or `Accept: application/json`.
 
@@ -114,7 +114,14 @@ Hits have MusicBrainz's search shape, not the lookup shape, as musicbrainz.org a
 - a release's `date`, `country` and `release-events` come from its events with a country only, and an event without a date has `"date": ""`; a recording's `first-release-date` comes from all of them;
 - `count` on a release is its number of media; a release hit's media have `disc-count`, their number of disc IDs; a release group's `type-id` is its secondary type's for an album that has one, else its primary type's; an empty `text-representation` is left out.
 
-MusicBrainz leaves some lists unordered: a recording hit's releases, an artist's aliases and the tags. Reprise orders them by internal id; the comparison with the oracle treats them as sets. Hits with equal scores come in MusicBrainz's index order, which Reprise cannot know: at a page's edge, a tie can bring in a different hit.
+MusicBrainz leaves some lists unordered: a recording hit's releases, an artist's aliases and the tags. Reprise orders them by internal id; the comparison with musicbrainz.org treats them as sets.
+
+**Ranking.** MusicBrainz ranks with Solr, Reprise with Tantivy: scores and hit order differ, and need not match ([decisions](decisions.md)). What must match is what Heron decides with them:
+
+- release search: the same hits scoring 90 or more (Heron's `SURE_SCORE`, below which it picks no cover);
+- recording search: the same hits when fewer than 100 match. Heron sorts recording candidates by its own rules (album asked for, album kind, earliest date) and uses the score only to break ties, so which hits come back matters, not their order.
+
+Hits with equal scores come in MBID order within a page; at a page's edge, a tie can bring in a different hit than MusicBrainz's.
 
 ## Errors
 
@@ -154,12 +161,11 @@ Reprise adds `X-Reprise-Dump: <dump-id>` to every response, so clients know how 
 
 ## How we test it
 
-1. **Oracle.** A reference MusicBrainz mirror ([musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker)) loaded with the **same dump** as the snapshot under test, run on a temporary machine. Comparing against the live musicbrainz.org would mix in edits made since the dump.
+1. **Oracle, for lookups.** A reference MusicBrainz mirror ([musicbrainz-docker](https://github.com/metabrainz/musicbrainz-docker)) loaded with the **same dump** as the snapshot under test, run on a temporary machine. Comparing against the live musicbrainz.org would mix in edits made since the dump.
 2. **Corpus.** Heron's requests: its two release lookups and two artist lookups on random MBIDs and the edge cases (merged MBIDs, empty lists, Various Artists, huge releases, non-Latin scripts), and its searches built from real track tags.
-3. **Diff.** Run the corpus against both, normalise what may legitimately differ (search scores, element order where MusicBrainz does not define one), and report every other difference.
-4. **Fixtures.** Small recorded oracle responses, checked into `tests/`, for CI. The full corpus runs before each release.
-
-Search results cannot be identical: MusicBrainz ranks with Solr, Reprise with its own index. We aim for the same query syntax, the same fields, the same top results for exact queries, and measure overlap for the rest.
+3. **Diff.** Run the lookups against both, normalise what may legitimately differ (element order where MusicBrainz does not define one), and report every other difference.
+4. **Searches, against musicbrainz.org.** The searches need no mirror: they are sent to musicbrainz.org itself, at most one request per second, soon after the dump the snapshot is built from, and judged by the [ranking](#searches) rules. A miss caused by an edit made since the dump is not counted.
+5. **Fixtures.** Small recorded responses, checked into `tests/`, for CI. The full corpus runs before each release.
 
 ## Known differences
 
@@ -170,4 +176,6 @@ Each entry: the request, what MusicBrainz returns, what Reprise returns, and why
 | Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | Out of scope: Heron asks for JSON. |
 | A request MusicBrainz answers that Heron does not make ([out of scope](#out-of-scope)) | The data | `501` with a JSON error naming what is not served | Out of [scope](decisions.md). |
 | A search whose query is not one of Heron's forms: words without a field, other fields, `AND` and `OR` mixed without parentheses, more than 8 levels of parentheses, over 2 KB or 128 words | Hits | `501` | Out of [scope](decisions.md); see [M3](roadmap/m3-search.md). |
+| A search, any | Solr's scores and order | Tantivy's BM25 scores and order | The [ranking](#searches) only has to lead Heron to the same choices. |
+| A recording search, 21 of 592 releases in the hits sampled on 2026-12-11 | No `artist-credit` on the release, when it equals the recording's, for a reason not found | The release's `artist-credit` | Heron does not read a release's credit in recording hits. |
 | A search with Chinese or Japanese words | Ideographs indexed one by one, Katakana as Hiragana, Traditional Chinese as Simplified | Words of letters and digits, folded to ASCII | Tantivy's analysers; to measure with the corpus. |
