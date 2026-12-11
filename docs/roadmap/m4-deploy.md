@@ -20,6 +20,10 @@ Draft written on 2026-12-11. The [questions for the owner](#questions-for-the-ow
 - [ ] Measured on the test instance: time to pull a snapshot from the bucket, disk at peak, memory, and Heron's lookups and searches p50 and p99.
 - [ ] Heron runs against the test instance for a week; its errors are triaged into bugs or [known differences](../compatibility.md#known-differences).
 
+## Progress
+
+1. **Pull and swap** (done): `reprise-server --from <destination> --data <dir>`, as described in [architecture](../architecture.md#reprise-server). Tests on a `file:///` destination cover the newest complete snapshot, a snapshot still uploading (no manifest), a corrupt file and a dump id that is not one. On the fixtures, with requests every 5 ms, the server answered from the old dump, pulled the new one, switched and deleted the old one, and every request it received got an answer.
+
 ## Sizes to plan with
 
 From [M3's measurements](m3-search.md#measurements) on the 2026-12-10 dump:

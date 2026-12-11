@@ -13,7 +13,7 @@ use reprise_snapshot::parse_mbid;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::inc;
-use crate::snapshot::{LOOKED_UP, Snapshot};
+use crate::snapshot::{LOOKED_UP, Live, Snapshot};
 
 const HELP: &str = "For usage, please see: https://musicbrainz.org/development/mmd";
 /// MusicBrainz's answer to an unknown `fmt=`, word for word.
@@ -41,13 +41,13 @@ async fn reserve(bytes: usize) -> SemaphorePermit<'static> {
 
 type Params = Query<Vec<(String, String)>>;
 
-pub fn router(snapshot: Arc<Snapshot>) -> Router {
+pub fn router(live: Arc<Live>) -> Router {
     Router::new()
         .route("/ws/2/genre/all", get(genre_all))
         .route("/ws/2/{entity}", get(search))
         .route("/ws/2/{entity}/{id}", get(lookup))
         .fallback(not_found)
-        .with_state(snapshot)
+        .with_state(live)
 }
 
 struct Reply {
@@ -140,11 +140,12 @@ fn format(params: &[(String, String)], headers: &HeaderMap) -> Result<(), Reply>
 }
 
 async fn lookup(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Path((entity, id)): Path<(String, String)>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = lookup_reply(&snapshot, entity, &id, &params, &headers)
         .await
         .unwrap_or_else(|e| e);
@@ -220,11 +221,12 @@ async fn lookup_reply(
 }
 
 async fn search(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Path(entity): Path<String>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = search_reply(&snapshot, entity, &params, &headers)
         .await
         .unwrap_or_else(|e| e);
@@ -306,10 +308,11 @@ const MAX_QUERY: usize = 2048;
 const MAX_WORDS: usize = 128;
 
 async fn genre_all(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = format(&params, &headers)
         .map(|_| {
             Reply::error(
@@ -322,10 +325,11 @@ async fn genre_all(
 }
 
 async fn not_found(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = format(&params, &headers)
         .map(|_| Reply::error(StatusCode::NOT_FOUND, "Not Found"))
         .unwrap_or_else(|e| e);
@@ -427,7 +431,7 @@ mod tests {
         if let Some(a) = accept {
             req = req.header(header::ACCEPT, a);
         }
-        let res = router(snapshot())
+        let res = router(Arc::new(Live::new(snapshot())))
             .oneshot(req.body(Body::empty()).unwrap())
             .await
             .unwrap();
