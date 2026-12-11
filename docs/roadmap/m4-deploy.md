@@ -22,7 +22,7 @@ Draft written on 2026-12-11. The [questions for the owner](#questions-for-the-ow
 
 ## Progress
 
-1. **Pull and swap** (done): `reprise-server --from <destination> --data <dir>`, as described in [architecture](../architecture.md#reprise-server). Tests on a `file:///` destination cover the newest complete snapshot, a snapshot still uploading (no manifest), a corrupt file and a dump id that is not one. On the fixtures, with requests every 5 ms, the server answered from the old dump, pulled the new one, switched and deleted the old one, and every request it received got an answer.
+1. **Pull and swap** (done): `reprise-server --from <destination> --data <dir>`, as described in [architecture](../architecture.md#reprise-server). Tests on a `file:///` destination cover the newest complete snapshot, a snapshot still uploading (no manifest), a corrupt file, a dump id that is not one, the swap (other snapshots and downloads deleted, other directories kept) and a snapshot that does not open (deleted, not pulled again). On the fixtures, with requests every 5 ms, the server answered from the old dump, pulled the new one, switched and deleted the old one, and every request it received got an answer.
 
 ## Sizes to plan with
 

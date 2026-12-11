@@ -125,25 +125,41 @@ pub fn local(data: &Path) -> Result<Option<PathBuf>> {
 /// Checks `source` every hour and switches to a newer snapshot when there is
 /// one; then deletes every other snapshot and download in `data`.
 pub async fn follow(source: Source, data: PathBuf, live: Arc<Live>) {
+    let mut failed = None;
     loop {
-        if let Err(e) = update(&source, &data, &live).await {
+        if let Err(e) = update(&source, &data, &live, &mut failed).await {
             eprintln!("snapshot update: {e:#}");
         }
         tokio::time::sleep(EVERY).await;
     }
 }
 
-async fn update(source: &Source, data: &Path, live: &Live) -> Result<()> {
+/// `failed` is the last dump that downloaded but would not open: it is not
+/// pulled again, only a newer one.
+async fn update(
+    source: &Source,
+    data: &Path,
+    live: &Live,
+    failed: &mut Option<String>,
+) -> Result<()> {
     let Some(id) = source.newest().await? else {
         return Ok(());
     };
-    if id <= live.get().dump {
+    if id <= live.get().dump || failed.as_ref() == Some(&id) {
         return Ok(());
     }
     eprintln!("pulling dump {id}");
     let dir = source.fetch(&id, data).await?;
     let open = dir.clone();
-    let snapshot = tokio::task::spawn_blocking(move || Snapshot::open(&open)).await??;
+    let snapshot = match tokio::task::spawn_blocking(move || Snapshot::open(&open)).await? {
+        Ok(snapshot) => snapshot,
+        Err(e) => {
+            // Left on disk, it would be the one served after a restart.
+            std::fs::remove_dir_all(&dir)?;
+            *failed = Some(id);
+            return Err(e.context("the new snapshot does not open"));
+        }
+    };
     let old = live.set(Arc::new(snapshot));
     eprintln!("serving dump {id}, was {}", old.dump);
     // Requests still on the old snapshot keep reading it: on Unix a deleted
@@ -199,6 +215,39 @@ mod tests {
             vec![7u8; 200_000]
         );
         assert_eq!(local(&data).unwrap(), Some(dir));
+    }
+
+    #[tokio::test]
+    async fn swaps_then_skips_a_snapshot_that_does_not_open() {
+        let (dest, data) = (tempdir("swap-dest"), tempdir("swap-data"));
+        let (old, new) = ("20261205-002220", "20261209-001500");
+        crate::api::tests::fixture(&data.join(old), old);
+        crate::api::tests::fixture(&dest.join(new), new);
+        std::fs::create_dir_all(data.join("20261201-000000.partial")).unwrap();
+        std::fs::create_dir_all(data.join("notes")).unwrap();
+        let live = Live::new(Arc::new(Snapshot::open(&data.join(old)).unwrap()));
+        let source = Source::new(&format!("file://{}", dest.display())).unwrap();
+        let mut failed = None;
+
+        update(&source, &data, &live, &mut failed).await.unwrap();
+        assert_eq!(live.get().dump, new);
+        let mut left: Vec<_> = std::fs::read_dir(&data)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["20261209-001500", "notes"]);
+
+        // Complete and checked, but not a snapshot the server can open.
+        let broken = "20261212-001500";
+        publish(&dest, broken);
+        assert!(update(&source, &data, &live, &mut failed).await.is_err());
+        assert_eq!(failed.as_deref(), Some(broken));
+        assert_eq!(live.get().dump, new);
+        assert_eq!(local(&data).unwrap(), Some(data.join(new)));
+        // Not downloaded again.
+        update(&source, &data, &live, &mut failed).await.unwrap();
+        assert!(!data.join(format!("{broken}.partial")).exists());
     }
 
     #[tokio::test]

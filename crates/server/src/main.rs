@@ -27,7 +27,7 @@ struct Cli {
     #[arg(long, requires = "data")]
     from: Option<String>,
     /// The directory pulled snapshots are kept in.
-    #[arg(long)]
+    #[arg(long, requires = "from")]
     data: Option<PathBuf>,
     #[arg(long, default_value = "127.0.0.1:8080")]
     listen: SocketAddr,

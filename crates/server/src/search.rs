@@ -10,7 +10,7 @@ use reprise_snapshot::search::{self, KEYWORD};
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{BooleanQuery, EmptyQuery, Occur, PhraseQuery, Query as TQuery, TermQuery};
 use tantivy::schema::{IndexRecordOption, Value as _};
-use tantivy::{Index, IndexReader, TantivyDocument, Term};
+use tantivy::{Index, IndexReader, ReloadPolicy, TantivyDocument, Term};
 
 use crate::query::{Query, Value};
 
@@ -26,7 +26,11 @@ pub struct Searcher {
 impl Searcher {
     pub fn open(dir: &std::path::Path, entity: &'static str) -> Result<Self> {
         let index = search::open(dir, entity)?;
-        let reader = index.reader()?;
+        // A snapshot never changes: no thread watching for new commits.
+        let reader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()?;
         Ok(Self {
             entity,
             index,
