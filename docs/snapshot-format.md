@@ -100,8 +100,10 @@ The server keeps the relationships whose target type was asked for.
 
 `search/release/` and `search/recording/` are [Tantivy](https://github.com/quickwit-oss/tantivy) indexes, one segment each, built by `reprise-build` with the snapshot ([M3](roadmap/m3-search.md)). A document per release or recording holds:
 
-- `mbid`, stored, and the fields Heron's queries use, indexed, not stored: `release` and `artist` for releases; `recording`, `artist`, `release`, `comment`, `status`, `primarytype`, `rgid` and `reid` for recordings, with those of every release a recording is on;
-- `hit`, stored, not indexed: the hit as the search answers it, JSON starting with its `id`, to which the server adds the `score`.
+- the fields Heron's queries use, indexed, not stored: `release` and `artist` for releases; `recording`, `artist`, `release`, `comment`, `status`, `primarytype`, `rgid` and `reid` for recordings, with those of every release a recording is on;
+- `hit`, stored, not indexed: the hit as the search answers it, JSON starting with its `id` (`{"id":"<MBID>"`), after which the server adds the `score`.
+
+Hits are stored with zstd in 64 KB blocks.
 
 Text fields are split into words of letters and digits, lowercased and folded to ASCII (analyser `mb_text`); `status` and `primarytype` are lowercased whole (`mb_keyword`); MBIDs are indexed as they are. The analysers are registered by name by `reprise_snapshot::search`, so the builder and the server analyse alike. Tantivy names its files at random: two builds of the same dump have the same documents, not the same bytes.
 

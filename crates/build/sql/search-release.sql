@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- One row per release of the chunk `c`: its searched fields and its hit.
-SELECT r.gid::VARCHAR AS id, r.name AS release, [rs.artist] AS artist,
+SELECT r.name AS release, [rs.artist] AS artist,
   nn({'id': r.gid::VARCHAR, 'status-id': rs.status_gid::VARCHAR, 'packaging-id': rp.gid::VARCHAR,
     'artist-credit-id': rs.ac_gid, 'count': rs.media, 'title': r.name, 'status': rs.status,
     'disambiguation': nullif(r.comment, ''), 'packaging': rp.name,

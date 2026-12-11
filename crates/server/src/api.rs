@@ -254,7 +254,11 @@ async fn search_reply(
             "{entity} searches are not available on Reprise."
         )));
     }
-    let query = crate::query::parse(text).ok_or_else(|| not_served(QUERY_NOT_SERVED))?;
+    // Heron's longest query is 330 bytes; a long one costs a term each word.
+    let query = (text.len() <= MAX_QUERY)
+        .then(|| crate::query::parse(text))
+        .flatten()
+        .ok_or_else(|| not_served(QUERY_NOT_SERVED))?;
     // MusicBrainz's bounds: 1 to 100 hits, 25 by default.
     let limit = param(params, "limit")
         .and_then(|l| l.parse::<usize>().ok())
@@ -290,6 +294,8 @@ async fn search_reply(
 
 /// Paging deeper keeps every hit before the page in memory.
 const MAX_OFFSET: usize = 10_000;
+/// Longest search query served, in bytes.
+const MAX_QUERY: usize = 2048;
 
 async fn genre_all(
     State(snapshot): State<Arc<Snapshot>>,

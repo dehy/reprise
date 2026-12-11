@@ -3,7 +3,7 @@
 -- every release it is on, and its hit. A recording that is no video has
 -- `"video":null`, the one null MusicBrainz keeps: written as a marker that
 -- the builder replaces, since `nn` would drop it.
-SELECT rec.gid::VARCHAR AS id, rec.name AS recording, [ac.text] AS artist, rec.comment AS comment,
+SELECT rec.name AS recording, [ac.text] AS artist, rec.comment AS comment,
   coalesce(o.titles, []) AS release, coalesce(o.statuses, []) AS status, coalesce(o.ptypes, []) AS primarytype,
   coalesce(o.rgids, []) AS rgid, coalesce(o.reids, []) AS reid,
   nn({'id': rec.gid::VARCHAR, 'artist-credit-id': ac.gid, 'title': rec.name, 'length': rec.length,

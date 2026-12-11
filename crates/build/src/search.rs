@@ -71,7 +71,7 @@ pub fn build(db: &duckdb::Connection, work: &Path, out: &Path) -> Result<Vec<(St
                 let row: BTreeMap<&str, &RawValue> = serde_json::from_str(&line)?;
                 let mut doc = TantivyDocument::new();
                 for (name, raw) in row {
-                    let field = schema.get_field(if name == "id" { "mbid" } else { name })?;
+                    let field = schema.get_field(name)?;
                     if name == "hit" {
                         // As written, in MusicBrainz's key order; see search-recording.sql.
                         doc.add_text(

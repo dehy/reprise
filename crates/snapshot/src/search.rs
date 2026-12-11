@@ -39,10 +39,9 @@ pub fn fields(entity: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-/// The index's schema: `mbid` and `hit` stored, the query fields indexed.
+/// The index's schema: `hit` stored, the query fields indexed.
 pub fn schema(entity: &str) -> Schema {
     let mut s = Schema::builder();
-    s.add_text_field("mbid", STRING | STORED);
     s.add_text_field("hit", STORED);
     for (name, analyzer) in fields(entity) {
         let options = match *analyzer {

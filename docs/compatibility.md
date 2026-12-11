@@ -170,5 +170,5 @@ Each entry: the request, what MusicBrainz returns, what Reprise returns, and why
 |---|---|---|---|
 | Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | Out of scope: Heron asks for JSON. |
 | A request MusicBrainz answers that Heron does not make ([out of scope](#out-of-scope)) | The data | `501` with a JSON error naming what is not served | Out of [scope](decisions.md). |
-| A search whose query is not one of Heron's forms: words without a field, other fields, `AND` and `OR` mixed without parentheses | Hits | `501` | Out of [scope](decisions.md); see [M3](roadmap/m3-search.md). |
+| A search whose query is not one of Heron's forms: words without a field, other fields, `AND` and `OR` mixed without parentheses, more than 8 levels of parentheses, over 2 KB | Hits | `501` | Out of [scope](decisions.md); see [M3](roadmap/m3-search.md). |
 | A search with Chinese or Japanese words | Ideographs indexed one by one, Katakana as Hiragana, Traditional Chinese as Simplified | Words of letters and digits, folded to ASCII | Tantivy's analysers; to measure with the corpus. |
