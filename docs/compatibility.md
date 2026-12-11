@@ -111,8 +111,9 @@ Hits have MusicBrainz's search shape, not the lookup shape, as musicbrainz.org a
 - keys in MusicBrainz's order, and keys without a value left out, except a recording's `"video": null` and the members of an alias;
 - an alias without a type has no `type-id` (but `"type": null`);
 - a recording hit lists every release the recording is on, each with the one medium and track it is on (`track-offset` is the number of tracks before it); its credited artists carry all their aliases;
-- a release's `date`, `country` and `release-events` come from its events with a country only;
-- `count` on a release is its number of media; a release hit's media have `disc-count`, their number of disc IDs; `type-id` of a release group is a secondary type's when it has one.
+- a release's `date`, `country` and `release-events` come from its events with a country only, and an event without a date has `"date": ""`; a recording's `first-release-date` comes from all of them;
+- in a recording hit, a release credited like the recording has no `artist-credit` nor `artist-credit-id`;
+- `count` on a release is its number of media; a release hit's media have `disc-count`, their number of disc IDs; a release group's `type-id` is its secondary type's for an album that has one, else its primary type's; an empty `text-representation` is left out.
 
 MusicBrainz leaves some lists unordered: a recording hit's releases, an artist's aliases and the tags. Reprise orders them by internal id; the comparison with the oracle treats them as sets.
 

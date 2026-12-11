@@ -11,10 +11,10 @@ FROM area a
 LEFT JOIN (SELECT area, list(code ORDER BY code) AS codes FROM iso_3166_1 GROUP BY area) i ON i.area = a.id;
 
 -- A release's events, earliest first, and its first date and country. Search
--- hits show only the events with a country.
+-- hits show only the events with a country; one without a date has `""`.
 CREATE OR REPLACE TABLE event_search AS
 WITH e AS (
-  SELECT release, country, dkey(date_year, date_month, date_day) AS k, d(date_year, date_month, date_day) AS date
+  SELECT release, country, dkey(date_year, date_month, date_day) AS k, coalesce(d(date_year, date_month, date_day), '') AS date
   FROM release_country
 )
 SELECT e.release,
@@ -58,10 +58,10 @@ LEFT JOIN al ON al.artist = a.id
 GROUP BY n.artist_credit;
 
 -- A release group in a hit. `type-id` is MusicBrainz's older single type:
--- a secondary type when there is one, else the primary type.
+-- an album's secondary type when it has one, else the primary type.
 CREATE OR REPLACE TABLE rg_search AS
 SELECT rg.id, rg.gid, pt.name AS ptype, nn({
-  'id': rg.gid::VARCHAR, 'type-id': coalesce(st.ids[1], pt.gid::VARCHAR), 'primary-type-id': pt.gid::VARCHAR,
+  'id': rg.gid::VARCHAR, 'type-id': CASE WHEN pt.name = 'Album' AND st.ids IS NOT NULL THEN st.ids[1] ELSE pt.gid::VARCHAR END, 'primary-type-id': pt.gid::VARCHAR,
   'title': rg.name, 'disambiguation': nullif(rg.comment, ''), 'primary-type': pt.name,
   'secondary-types': st.names, 'secondary-type-ids': st.ids
 }) AS doc
@@ -75,7 +75,7 @@ LEFT JOIN (
 
 -- What both kinds of hits show of a release, and its searched values.
 CREATE OR REPLACE TABLE release_search AS
-SELECT r.id, r.gid, r.name, r.comment, r.barcode, r.packaging, r.language, r.script, rs.name AS status,
+SELECT r.id, r.gid, r.name, r.comment, r.artist_credit AS ac_id, r.barcode, r.packaging, r.language, r.script, rs.name AS status,
   rs.gid AS status_gid, rg.ptype, rg.gid AS rgid, rg.doc AS rg_doc,
   ac.text AS artist, ac.gid AS ac_gid, ac.credit, ev.events, ev.date, ev.country, ev.k,
   coalesce(mc.media, 0) AS media, coalesce(mc.tracks, 0) AS tracks
