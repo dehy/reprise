@@ -59,17 +59,24 @@ impl Searcher {
             created()
         )
         .into_bytes();
-        for (i, (score, address)) in top.into_iter().skip(offset).enumerate() {
+        let mut page = Vec::new();
+        for (score, address) in top.into_iter().skip(offset) {
             let doc: TantivyDocument = searcher.doc::<TantivyDocument>(address)?;
             let text = doc
                 .get_first(hit)
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("{entity} {address:?}: no hit"))?;
+                .ok_or_else(|| anyhow!("{entity} {address:?}: no hit"))?
+                .to_owned();
+            page.push((score, text));
+        }
+        // Equal scores by MBID: the index's order changes from build to build.
+        page.sort_by(|(a, x), (b, y)| b.total_cmp(a).then_with(|| x.cmp(y)));
+        for (i, (score, text)) in page.iter().enumerate() {
             // Hits start with their id; the score follows it, as on MusicBrainz.
             let (prefix, rest) = text
                 .split_at_checked(ID_PREFIX)
                 .filter(|(p, _)| p.starts_with("{\"id\":\"") && p.ends_with('"'))
-                .ok_or_else(|| anyhow!("{entity} {address:?}: hit without its id first"))?;
+                .ok_or_else(|| anyhow!("{entity}: hit without its id first"))?;
             if i > 0 {
                 out.push(b',');
             }

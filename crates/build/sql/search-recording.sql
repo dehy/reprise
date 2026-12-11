@@ -18,17 +18,14 @@ LEFT JOIN (
     list(DISTINCT rs.name) AS titles, list(DISTINCT lower(rs.status)) FILTER (rs.status IS NOT NULL) AS statuses,
     list(DISTINCT lower(rs.ptype)) FILTER (rs.ptype IS NOT NULL) AS ptypes,
     list(DISTINCT rs.rgid::VARCHAR) AS rgids, list(DISTINCT rs.gid::VARCHAR) AS reids,
-    -- A release credited like the recording shows no credit of its own.
-    list(nn({'id': rs.gid::VARCHAR, 'status-id': rs.status_gid::VARCHAR,
-      'artist-credit-id': CASE WHEN rs.ac_id <> r2.artist_credit THEN rs.ac_gid END,
+    list(nn({'id': rs.gid::VARCHAR, 'status-id': rs.status_gid::VARCHAR, 'artist-credit-id': rs.ac_gid,
       'count': rs.media, 'title': rs.name, 'status': rs.status, 'disambiguation': nullif(rs.comment, ''),
-      'artist-credit': CASE WHEN rs.ac_id <> r2.artist_credit THEN rs.credit END, 'release-group': rs.rg_doc, 'date': rs.date, 'country': rs.country,
+      'artist-credit': rs.credit, 'release-group': rs.rg_doc, 'date': rs.date, 'country': rs.country,
       'release-events': rs.events, 'track-count': rs.tracks,
       'media': [nn({'id': md.gid::VARCHAR, 'position': md.position, 'format': mf.name,
         'track': [nn({'id': t.gid::VARCHAR, 'number': t.number, 'title': t.name, 'length': t.length})],
         'track-count': md.track_count, 'track-offset': t.position - 1})]}) ORDER BY rs.gid) AS parts
   FROM track t
-  JOIN recording r2 ON r2.id = t.recording
   JOIN medium md ON md.id = t.medium
   LEFT JOIN medium_format mf ON mf.id = md.format
   JOIN release_search rs ON rs.id = md.release

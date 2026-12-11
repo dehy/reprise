@@ -75,7 +75,7 @@ LEFT JOIN (
 
 -- What both kinds of hits show of a release, and its searched values.
 CREATE OR REPLACE TABLE release_search AS
-SELECT r.id, r.gid, r.name, r.comment, r.artist_credit AS ac_id, r.barcode, r.packaging, r.language, r.script, rs.name AS status,
+SELECT r.id, r.gid, r.name, r.comment, r.barcode, r.packaging, r.language, r.script, rs.name AS status,
   rs.gid AS status_gid, rg.ptype, rg.gid AS rgid, rg.doc AS rg_doc,
   ac.text AS artist, ac.gid AS ac_gid, ac.credit, ev.events, ev.date, ev.country, ev.k,
   coalesce(mc.media, 0) AS media, coalesce(mc.tracks, 0) AS tracks
