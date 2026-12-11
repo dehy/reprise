@@ -41,13 +41,42 @@ Read from `mbsssss` (the Solr schemas) and `mb-solr` (the Solr plugins) on 2026-
 - [ ] For the recording searches of the corpus, the same set of hits for the queries with fewer than 100 matches, and the same `count`, for at least 95 % of the queries; for the others, the overlap of the first 100 measured and written here.
 - [ ] Hit documents equal to MusicBrainz's, after normalising key order and the lists MusicBrainz leaves unordered.
 - [ ] Every query form Heron sends has a test on the fixture snapshot, and the smoke test covers one of each.
-- [ ] Measured on the real dump: index and hit sizes, build time, and search latency p50 and p99 under Heron's queries.
+- [x] Measured on the real dump: index and hit sizes, build time, and search latency p50 and p99 under Heron's queries ([measurements](#measurements)).
 
 ## Progress
 
 1. **First pass** (done): the builder writes `search/release/` and `search/recording/` (snapshot format 2.1); the server parses Heron's query forms, searches, and answers with MusicBrainz's envelope and normalised scores; the smoke test covers each form and the refusals. The hits' shape is a first draft from nine musicbrainz.org answers, to be matched field by field with the [oracle's answers](#oracle-run): `artist-credit-id`, `tags`, the discs' `disc-count`, the artists' aliases in recording hits, and keys MusicBrainz leaves out rather than sending `null`.
 
 2. **Hit shape** (done): keys in MusicBrainz's order, empty values left out, `artist-credit-id`, aliases, tags, ISRCs, `first-release-date`, `disc-count`, from nine answers of musicbrainz.org, then checked against 49 more answers fetched on 2026-12-11 at one request every 3 s ([searches](../compatibility.md#searches)). Loads `artist_credit`, `artist_alias`, `artist_alias_type` and `medium_cdtoc` (55 tables).
+
+3. **Real dump** (done): built and measured on the 2026-12-10 dump ([measurements](#measurements)). Hits stored with zstd in 64 KB blocks instead of Tantivy's LZ4 in 16 KB: the recording index went from 43.6 to 24.2 GB. The `mbid` field is gone: every hit starts with its id. The parser refuses more than 8 levels of parentheses (60,000 overflowed the stack and aborted the server), and queries over 2 KB or 128 words answer 501. Hits with equal scores are in MBID order within a page.
+
+## Measurements
+
+Dump `20261210-162346`, Scaleway POP2-8C-32G (8 vCPU, 32 GB, local SSD), commit `e2062ae`, Heron's scope.
+
+| | |
+|---|---|
+| Documents (M2) | 8.68 GB |
+| `search/release/` | 2.19 GB, 6,006,419 hits (stored hits 2.06 GB) |
+| `search/recording/` | 24.19 GB, 41,353,006 hits (stored hits 21.72 GB, terms 0.49 GB, postings 1.31 GB, positions 0.34 GB) |
+| Snapshot | **35.06 GB** |
+| Build | 61 min 23 s, 30.7 GB peak RSS, 118 GB peak disk (dump, work files and snapshot) |
+
+With Tantivy's defaults (LZ4 in 16 KB blocks, a stored and indexed `mbid` field, commit `f895ade` and `0709b5b`), the indexes took 4.1 and 43.6 GB, and the build 162 GB of disk. On 1,619 real recording hits, zstd level 3 compresses 3.4× in 16 KB blocks with LZ4, 7.0× in 64 KB blocks, 8.2× in 256 KB blocks.
+
+Search latency on the 707 Heron-like queries drawn from the dump (300 release searches, 200 on albums, 100 on an album, 7 on singles, 100 without filters), the server pinned to 2 cores, `MALLOC_ARENA_MAX=2`, page cache dropped before the first run, `wrk` picking queries at random:
+
+| | p50 | p99 | Requests/s |
+|---|---|---|---|
+| Cold, 1 connection, 20 s | 26 ms | 993 ms | 28 |
+| Warm, 1 connection, 30 s | 23 ms | 956 ms | 36 |
+| 8 connections | 53 ms | 1.34 s | 105 |
+| 64 connections | 204 ms | 1.64 s | 137 |
+
+The slow ones are common titles by prolific artists: 100 hits of recordings on dozens of releases each, up to 1.5 MB of JSON per answer. Release searches answer in 1 ms (p90). The server's own memory stayed at 44 MB. A 2 KB phrase of 1,000 × "a" took 4.4 s, hence the 128-word limit (Heron's queries have at most 48 words).
+
+Against the 49 answers of musicbrainz.org of 2026-12-11 (live data, a day newer than the dump; 11 more queries got a 503), Reprise gives the same `count` for 48, the same set of hits for 46 and the same first hit for 42, some of them ties. The hits' shape matches except for 21 of 592 releases in recording hits, where MusicBrainz leaves out a credit equal to the recording's for a reason not found yet. Ranking is compared with the [oracle](#oracle-run), not yet run: answering MetaBrainz's data licence question for the mirror is the owner's call.
 
 ## Oracle run
 
