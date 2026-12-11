@@ -47,6 +47,8 @@ Read from `mbsssss` (the Solr schemas) and `mb-solr` (the Solr plugins) on 2026-
 
 1. **First pass** (done): the builder writes `search/release/` and `search/recording/` (snapshot format 2.1); the server parses Heron's query forms, searches, and answers with MusicBrainz's envelope and normalised scores; the smoke test covers each form and the refusals. The hits' shape is a first draft from nine musicbrainz.org answers, to be matched field by field with the [oracle's answers](#oracle-run): `artist-credit-id`, `tags`, the discs' `disc-count`, the artists' aliases in recording hits, and keys MusicBrainz leaves out rather than sending `null`.
 
+2. **Hit shape** (done): keys in MusicBrainz's order, empty values left out, `artist-credit-id`, aliases, tags, ISRCs, `first-release-date`, `disc-count`, from nine answers of musicbrainz.org, then checked against 49 more answers fetched on 2026-12-11 at one request every 3 s ([searches](../compatibility.md#searches)). Loads `artist_credit`, `artist_alias`, `artist_alias_type` and `medium_cdtoc` (55 tables).
+
 ## Oracle run
 
 The M2 oracle machine also loads MusicBrainz's pre-built search indexes, which are made from the latest dump, the one the M2 snapshot is built from. It answers about 900 Heron-like queries drawn from that dump (`release`, recording searches on albums, on an album, on singles, without filters, by `rgid` and by `rgid OR reid`), and keeps the answers for M3 to compare with, so M3 needs no machine of its own until its final measurement.
