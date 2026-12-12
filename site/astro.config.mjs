@@ -9,7 +9,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Reprise',
-      description: 'A lightweight, read-only server compatible with the MusicBrainz API, written in Rust.',
+      description: "Heron Broadcaster's companion: the MusicBrainz requests Heron makes, served from the MusicBrainz dumps, written in Rust.",
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/dehy/reprise' }],
       sidebar: [{ autogenerate: { directory: 'docs' } }],
       lastUpdated: false,
