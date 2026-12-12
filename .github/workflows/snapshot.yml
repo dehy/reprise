@@ -89,7 +89,7 @@ jobs:
             printf 'export REPRISE_BUCKET=%q REPRISE_DUMP=%q REPRISE_REF=%q\n' "$BUCKET" "$DUMP" "$GITHUB_SHA"
             cat scripts/build-snapshot.sh
           } > user-data
-          id=$(scw instance server create type=POP2-8C-32G image=ubuntu_noble root-volume=sbs:250GB \
+          id=$(scw instance server create type=POP2-8C-32G image=ubuntu_noble root-volume=sbs:250GB:15000 \
             name="reprise-builder-$DUMP" ip=new cloud-init=@user-data -o json | jq -r .id)
           rm user-data
           if [ -z "$id" ] || [ "$id" = null ]; then exit 1; fi
