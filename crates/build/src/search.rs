@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use serde_json::value::RawValue;
+use tantivy::indexer::NoMergePolicy;
 use tantivy::{Index, TantivyDocument};
 
 const PRELUDE: &str = include_str!("../sql/search-prelude.sql");
@@ -40,6 +41,8 @@ pub fn build(db: &duckdb::Connection, work: &Path, out: &Path) -> Result<Vec<(St
         search::register(&index);
         let schema = index.schema();
         let mut writer = index.writer::<TantivyDocument>(WRITER_MEMORY)?;
+        // One merge at the end, of every segment: none in the background.
+        writer.set_merge_policy(Box::new(NoMergePolicy));
         let mut n = 0;
         for k in "0123456789abcdef".chars() {
             let path = work.join(format!("search-{entity}-{k}.ndjson"));
