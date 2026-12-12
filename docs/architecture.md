@@ -54,7 +54,7 @@ A directory, immutable, named by dump id (`20261205-002220`):
 
 Documents are the JSON of the API's own output, compressed with zstd and a dictionary trained per entity type (M0: 6.9 GB for all releases). **Tantivy** holds the search indexes. Documents and redirects use a minimal immutable format of sorted, memory-mapped files, chosen over SQLite in [M1](roadmap/m1-builder.md#store-experiment-results).
 
-As built in M1: documents and redirects for the 13 entity types and the manifest, 12.6 GB for the 2026-12-05 dump ([results](roadmap/m1-builder.md#real-run-results)). The search indexes come with M3.
+As built in M1: documents and redirects for the 13 entity types and the manifest, 12.6 GB for the 2026-12-05 dump ([results](roadmap/m1-builder.md#real-run-results)). Since M2, only what Heron's lookups read; since M3, one Tantivy index per searched entity type, holding each hit's JSON as MusicBrainz's search server does ([snapshot format](snapshot-format.md#search-indexes)).
 
 Its files and why each choice makes lookups fast: [Snapshot format](snapshot-format.md).
 

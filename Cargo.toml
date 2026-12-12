@@ -20,6 +20,7 @@ object_store = { version = "0.14.2", features = ["aws"] }
 reqwest = "0.13.5"
 reprise-snapshot = { path = "crates/snapshot" }
 serde = { version = "1", features = ["derive"] }
+tantivy = "0.27.0"
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 sha2 = "0.11.3"
 thiserror = "2.0.21"

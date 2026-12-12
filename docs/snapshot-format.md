@@ -96,13 +96,22 @@ They are stores of their own, not keys of the entity's document, so a lookup wit
 
 The server keeps the relationships whose target type was asked for.
 
+## Search indexes
+
+`search/release/` and `search/recording/` are [Tantivy](https://github.com/quickwit-oss/tantivy) indexes, one segment each, built by `reprise-build` with the snapshot ([M3](roadmap/m3-search.md)). A document per release or recording holds:
+
+- `mbid`, stored, and the fields Heron's queries use, indexed, not stored: `release` and `artist` for releases; `recording`, `artist`, `release`, `comment`, `status`, `primarytype`, `rgid` and `reid` for recordings, with those of every release a recording is on;
+- `hit`, stored, not indexed: the hit as the search answers it, JSON starting with its `id`, to which the server adds the `score`.
+
+Text fields are split into words of letters and digits, lowercased and folded to ASCII (analyser `mb_text`); `status` and `primarytype` are lowercased whole (`mb_keyword`); MBIDs are indexed as they are. The analysers are registered by name by `reprise_snapshot::search`, so the builder and the server analyse alike. Tantivy names its files at random: two builds of the same dump have the same documents, not the same bytes.
+
 ## Manifest
 
 `manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
 
 ```json
 {
-  "format": "2.0",
+  "format": "2.1",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -120,7 +129,7 @@ The server keeps the relationships whose target type was asked for.
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
 
-Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`; **1.4** (M2) adds the linked lists; **2.0** (M2) keeps only what Heron's queries read: artist and release documents and redirects, genres in the misc stores, `artist.rels` with artist and url targets. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`; **1.4** (M2) adds the linked lists; **2.0** (M2) keeps only what Heron's queries read: artist and release documents and redirects, genres in the misc stores, `artist.rels` with artist and url targets; **2.1** (M3) adds the search indexes; on a snapshot without them, the server answers searches with `501`. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
 
 ## Measured against SQLite
 
@@ -141,11 +150,3 @@ SQLite reads two B-trees per lookup (the MBID index, then the table) in 64 KB pa
 - **Read-only by design.** Changing one document means building a new snapshot. That is the point: the data changes twice a week, with each dump.
 - **A document is decompressed whole.** Very large releases (box sets with thousands of tracks) cost more to read than the median; they are rare.
 - **Each document records its size** in its zstd frame, so the reader allocates exactly what it needs. It refuses a size over 256 MB, far above any real document, so a corrupt frame cannot make it allocate without bound.
-
-## Planned
-
-The same principles (built once, sorted, memory-mapped, immutable) apply to the other parts of a snapshot, built in later milestones:
-
-| Part | Shape | Milestone |
-|---|---|---|
-| **Search** | One Tantivy full-text index for releases and one for recordings, with MusicBrainz's field names | M3 |

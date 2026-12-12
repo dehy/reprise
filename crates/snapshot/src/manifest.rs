@@ -14,7 +14,7 @@ use crate::{Error, Result, io};
 /// Format version this code writes. A reader accepts any minor version of
 /// its own major version.
 pub const FORMAT_MAJOR: u32 = 2;
-pub const FORMAT_MINOR: u32 = 0;
+pub const FORMAT_MINOR: u32 = 1;
 pub const FILE_NAME: &str = "manifest.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

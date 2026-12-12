@@ -28,6 +28,9 @@ core artist_isni artist:i isni edits_pending:i created
 core artist_gid_redirect gid:u new_id:i created
 core gender id:i name parent:i child_order:i description gid:u
 core artist_credit_name artist_credit:i position:s artist:i name join_phrase
+core artist_credit id:i name artist_count:s ref_count:i created edits_pending:i gid:u
+core artist_alias id:i artist:i name locale edits_pending:i last_updated type:i sort_name begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s primary_for_locale:b ended:b
+core artist_alias_type id:i name parent:i child_order:i description gid:u
 core genre id:i gid:u name comment edits_pending:i last_updated
 core label id:i gid:u name begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s label_code:i type:i area:i comment edits_pending:i last_updated ended:b
 core label_type id:i name parent:i child_order:i description gid:u
@@ -42,6 +45,7 @@ core release_gid_redirect gid:u new_id:i created
 core language id:i iso_code_2t iso_code_2b iso_code_1 name frequency:s iso_code_3
 core script id:i iso_code iso_number name frequency:s
 core medium id:i release:i position:i format:i name edits_pending:i last_updated track_count:i gid:u
+core medium_cdtoc id:i medium:i cdtoc:i edits_pending:i last_updated
 core medium_format id:i name parent:i child_order:i year:s has_discids:b description gid:u
 core track id:i gid:u recording:i medium:i position:i number name artist_credit:i length:i edits_pending:i last_updated is_data_track:b
 core release_group id:i gid:u name artist_credit:i type:i comment edits_pending:i last_updated
@@ -260,7 +264,7 @@ mod tests {
     #[test]
     fn every_table_is_well_formed() {
         let tables = tables();
-        assert_eq!(tables.len(), 51);
+        assert_eq!(tables.len(), 55);
         for t in &tables {
             assert!(
                 ["core", "derived", "caa"].contains(&t.archive.as_str()),

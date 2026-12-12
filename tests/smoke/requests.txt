@@ -14,3 +14,14 @@
 /ws/2/label/0a000000-0000-4000-8000-000000000001?fmt=json
 /ws/2/nonsense/0a000000-0000-4000-8000-000000000001?fmt=json
 /ws/2/genre/all?fmt=json
+# Searches: Heron's forms, then what Reprise refuses.
+/ws/2/release?query=release%3A%22First%20Album%22%20AND%20artist%3A%22The%20Back%5C%5CSlash%20Band%20feat.%20Jane%20Doe%22&limit=10&fmt=json
+/ws/2/recording?query=recording%3A%22Song%20One%22%20AND%20artist%3A%22Back%20Slash%22%20AND%20status%3Aofficial%20AND%20primarytype%3A%28album%29%20AND%20NOT%20comment%3Alive&limit=100&fmt=json
+/ws/2/recording?query=recording%3A%22Song%20Two%22%20AND%20artist%3A%22Jane%20Doe%22%20AND%20status%3Aofficial%20AND%20primarytype%3A%28album%20OR%20single%20OR%20ep%29%20AND%20NOT%20comment%3Alive%20AND%20release%3A%22First%20Album%22&limit=100&fmt=json
+/ws/2/recording?query=rgid%3A6e000000-0000-4000-8000-000000000001%20AND%20recording%3A%22Song%20One%22&limit=100&fmt=json
+/ws/2/recording?query=%28rgid%3A7e000000-0000-4000-8000-000000000001%20OR%20reid%3A7e000000-0000-4000-8000-000000000001%29&limit=100&fmt=json
+/ws/2/recording?query=recording%3A%22Song%22%20AND%20NOT%20comment%3Alive&fmt=json
+/ws/2/recording?query=Song%20One&limit=100&fmt=json
+/ws/2/recording?query=hit%3Asong&fmt=json
+/ws/2/label?query=label%3A%22Fred%22&limit=10&fmt=json
+/ws/2/recording?fmt=json
