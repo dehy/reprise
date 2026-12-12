@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use anyhow::Result;
 use reprise_snapshot::Mbid;
@@ -21,6 +22,28 @@ pub const LOOKED_UP: [&str; 2] = ["artist", "release"];
 
 /// The entity types with genres: a release and what it shows.
 const GENRED: [&str; 5] = ["artist", "label", "recording", "release", "release-group"];
+
+/// The snapshot being served. A newer one replaces it whole; requests already
+/// running keep the one they started with.
+pub struct Live(RwLock<Arc<Snapshot>>);
+
+impl Live {
+    pub fn new(snapshot: Arc<Snapshot>) -> Self {
+        Self(RwLock::new(snapshot))
+    }
+
+    pub fn get(&self) -> Arc<Snapshot> {
+        Arc::clone(&self.0.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Serves `snapshot` from now on; returns the one it replaces.
+    pub fn set(&self, snapshot: Arc<Snapshot>) -> Arc<Snapshot> {
+        std::mem::replace(
+            &mut self.0.write().unwrap_or_else(PoisonError::into_inner),
+            snapshot,
+        )
+    }
+}
 
 pub struct Found {
     pub id: Mbid,

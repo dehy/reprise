@@ -7,41 +7,15 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use object_store::local::LocalFileSystem;
 use object_store::path::Path as Key;
 use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
+use reprise_snapshot::destination::store;
 use reprise_snapshot::manifest::{self, Manifest};
 use tokio::io::AsyncReadExt;
-use url::Url;
 
 /// Parts of 64 MB: some S3 providers allow only 1,000 parts per upload, so
 /// this keeps the largest file (the release documents, 7 GB) well inside.
 const PART: usize = 64 * 1024 * 1024;
-
-/// The store for `s3://bucket/prefix` (credentials from the `AWS_*`
-/// environment variables) or `file:///dir`.
-fn store(dest: &str) -> Result<(Box<dyn ObjectStore>, Key)> {
-    let url = Url::parse(dest).with_context(|| format!("not a URL: {dest}"))?;
-    if url.scheme() == "file" {
-        // `file://data/x` would quietly mean `/x`: the host part is ignored.
-        anyhow::ensure!(
-            url.host().is_none(),
-            "write file:///absolute/path, not {dest}"
-        );
-        // Synced like the builder's own writes: the manifest must not reach
-        // the disk before the files it lists.
-        let store = LocalFileSystem::new().with_fsync(true);
-        let prefix = Key::from_url_path(url.path())?;
-        return Ok((Box::new(store), prefix));
-    }
-    // Anything else (`memory://` above all) would report success and keep nothing.
-    anyhow::ensure!(
-        url.scheme() == "s3",
-        "the destination is s3://… or file:///…, not {dest}"
-    );
-    let aws = std::env::vars().filter(|(k, _)| k.starts_with("AWS_"));
-    Ok(object_store::parse_url_opts(&url, aws)?)
-}
 
 async fn put_file(store: &dyn ObjectStore, key: &Key, file: &Path) -> Result<()> {
     let mut src = tokio::fs::File::open(file)
@@ -101,6 +75,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
+    use url::Url;
 
     fn tempdir(name: &str) -> PathBuf {
         let dir =

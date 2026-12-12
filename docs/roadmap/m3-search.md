@@ -1,6 +1,6 @@
 # M3: Heron's searches
 
-`reprise-server` answers the release and recording searches [Heron Broadcaster](https://github.com/dehy/heron-broadcaster) makes, with the same hits, in the same JSON shape, and scores close enough that Heron makes the same choices. The rules are those of the [MusicBrainz search API](https://musicbrainz.org/doc/MusicBrainz_API/Search); [compatibility](../compatibility.md) is the contract.
+`reprise-server` answers the release and recording searches [Heron Broadcaster](https://github.com/dehy/heron-broadcaster) makes, in the same JSON shape, with hits that lead Heron to the same choices. Scores and hit order need not match MusicBrainz's ([decisions](../decisions.md), relaxed on 2026-12-11). The rules are those of the [MusicBrainz search API](https://musicbrainz.org/doc/MusicBrainz_API/Search); [compatibility](../compatibility.md) is the contract.
 
 ## What Heron sends and reads
 
@@ -33,19 +33,19 @@ Read from `mbsssss` (the Solr schemas) and `mb-solr` (the Solr plugins) on 2026-
 2. **Index**: one [Tantivy](https://github.com/quickwit-oss/tantivy) index per entity type in the snapshot, with the fields Heron's queries use: `release` and `artist` for releases; `recording`, `artist`, `release`, `status`, `primarytype`, `comment`, `rgid` and `reid` for recordings. Text fields analysed as close to MusicBrainz's tokenizer as Tantivy's building blocks allow.
 3. **Queries**: the Lucene syntax Heron uses: `field:word`, `field:"phrase"` with `\` escapes, `AND`, `OR`, `NOT`, parentheses. Any other query answers `501`.
 4. **Answers**: `query`, `limit` (1 to 100, default 25) and `offset`, `count`, scores normalised like MusicBrainz's. JSON only, like lookups.
-5. **Oracle**: MusicBrainz's answers to Heron-like queries built from the same dump ([oracle run](#oracle-run)).
+5. **Reference**: musicbrainz.org's own answers to Heron-like queries drawn from the dump ([reference run](#reference-run)).
 
 ## Acceptance criteria
 
-- [ ] For the release searches of the corpus, the same first hit as MusicBrainz, and the same set of hits scoring 90 or more, for at least 95 % of the queries.
-- [ ] For the recording searches of the corpus, the same set of hits for the queries with fewer than 100 matches, and the same `count`, for at least 95 % of the queries; for the others, the overlap of the first 100 measured and written here.
-- [ ] Hit documents equal to MusicBrainz's, after normalising key order and the lists MusicBrainz leaves unordered.
+- [ ] For the release searches of the corpus, the same set of hits scoring 90 or more as musicbrainz.org, for at least 95 % of the queries.
+- [ ] For the recording searches of the corpus with fewer than 100 matches, the same set of hits, for at least 95 % of the queries; for the others, the overlap of the first 100 measured and written here.
+- [ ] The hit fields Heron reads equal MusicBrainz's, after normalising the lists MusicBrainz leaves unordered; any other difference in the hits is listed in [known differences](../compatibility.md#known-differences).
 - [ ] Every query form Heron sends has a test on the fixture snapshot, and the smoke test covers one of each.
 - [x] Measured on the real dump: index and hit sizes, build time, and search latency p50 and p99 under Heron's queries ([measurements](#measurements)).
 
 ## Progress
 
-1. **First pass** (done): the builder writes `search/release/` and `search/recording/` (snapshot format 2.1); the server parses Heron's query forms, searches, and answers with MusicBrainz's envelope and normalised scores; the smoke test covers each form and the refusals. The hits' shape is a first draft from nine musicbrainz.org answers, to be matched field by field with the [oracle's answers](#oracle-run): `artist-credit-id`, `tags`, the discs' `disc-count`, the artists' aliases in recording hits, and keys MusicBrainz leaves out rather than sending `null`.
+1. **First pass** (done): the builder writes `search/release/` and `search/recording/` (snapshot format 2.1); the server parses Heron's query forms, searches, and answers with MusicBrainz's envelope and normalised scores; the smoke test covers each form and the refusals. The hits' shape is a first draft from nine musicbrainz.org answers, to be matched field by field with more answers: `artist-credit-id`, `tags`, the discs' `disc-count`, the artists' aliases in recording hits, and keys MusicBrainz leaves out rather than sending `null`.
 
 2. **Hit shape** (done): keys in MusicBrainz's order, empty values left out, `artist-credit-id`, aliases, tags, ISRCs, `first-release-date`, `disc-count`, from nine answers of musicbrainz.org, then checked against 49 more answers fetched on 2026-12-11 at one request every 3 s ([searches](../compatibility.md#searches)). Loads `artist_credit`, `artist_alias`, `artist_alias_type` and `medium_cdtoc` (55 tables).
 
@@ -76,11 +76,11 @@ Search latency on the 707 Heron-like queries drawn from the dump (300 release se
 
 The slow ones are common titles by prolific artists: 100 hits of recordings on dozens of releases each, up to 1.5 MB of JSON per answer. Release searches answer in 1 ms (p90). The server's own memory stayed at 44 MB. A 2 KB phrase of 1,000 × "a" took 4.4 s, hence the 128-word limit (Heron's queries have at most 48 words).
 
-Against the 49 answers of musicbrainz.org of 2026-12-11 (live data, a day newer than the dump; 11 more queries got a 503), Reprise gives the same `count` for 48, the same set of hits for 46 and the same first hit for 42, some of them ties. The hits' shape matches except for 21 of 592 releases in recording hits, where MusicBrainz leaves out a credit equal to the recording's for a reason not found yet. Ranking is compared with the [oracle](#oracle-run), not yet run: answering MetaBrainz's data licence question for the mirror is the owner's call.
+Against the 49 answers of musicbrainz.org of 2026-12-11 (live data, a day newer than the dump; 11 more queries got a 503), Reprise gives the same `count` for 48, the same set of hits for 46 and the same first hit for 42, some of them ties. The hits' shape matches except for 21 of 592 releases in recording hits, where MusicBrainz leaves out a credit equal to the recording's for a reason not found; Heron does not read it ([known differences](../compatibility.md#known-differences)). These 49 answers are a sample, not the corpus.
 
-## Oracle run
+## Reference run
 
-The M2 oracle machine also loads MusicBrainz's pre-built search indexes, which are made from the latest dump, the one the M2 snapshot is built from. It answers about 900 Heron-like queries drawn from that dump (`release`, recording searches on albums, on an album, on singles, without filters, by `rgid` and by `rgid OR reid`), and keeps the answers for M3 to compare with, so M3 needs no machine of its own until its final measurement.
+Since the contract was relaxed on 2026-12-11, searches need no oracle mirror. About 900 Heron-like queries drawn from the dump (`release`, recording searches on albums, on an album, on singles, without filters, by `rgid` and by `rgid OR reid`) go to musicbrainz.org itself, one every 3 s (under an hour), soon after the dump comes out, with Reprise's `User-Agent`. Their answers are kept outside the repository and compared with the [acceptance criteria](#acceptance-criteria). A miss that comes from an edit made since the dump (the entity changed on musicbrainz.org) is not counted; every other miss is looked at and fixed or recorded.
 
 ## Choices
 

@@ -34,13 +34,8 @@ pub const USER_AGENT: &str = concat!(
 /// A dump id looks like `20261205-002220`. Anything else is refused before it
 /// becomes part of a URL or a path.
 pub fn check_id(id: &str) -> Result<&str> {
-    let b = id.as_bytes();
     ensure!(
-        b.len() == 15
-            && b[8] == b'-'
-            && b.iter()
-                .enumerate()
-                .all(|(i, c)| i == 8 || c.is_ascii_digit()),
+        reprise_snapshot::destination::is_dump_id(id),
         "not a dump id: {id:?}"
     );
     Ok(id)

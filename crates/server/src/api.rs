@@ -13,7 +13,7 @@ use reprise_snapshot::parse_mbid;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::inc;
-use crate::snapshot::{LOOKED_UP, Snapshot};
+use crate::snapshot::{LOOKED_UP, Live, Snapshot};
 
 const HELP: &str = "For usage, please see: https://musicbrainz.org/development/mmd";
 /// MusicBrainz's answer to an unknown `fmt=`, word for word.
@@ -41,13 +41,13 @@ async fn reserve(bytes: usize) -> SemaphorePermit<'static> {
 
 type Params = Query<Vec<(String, String)>>;
 
-pub fn router(snapshot: Arc<Snapshot>) -> Router {
+pub fn router(live: Arc<Live>) -> Router {
     Router::new()
         .route("/ws/2/genre/all", get(genre_all))
         .route("/ws/2/{entity}", get(search))
         .route("/ws/2/{entity}/{id}", get(lookup))
         .fallback(not_found)
-        .with_state(snapshot)
+        .with_state(live)
 }
 
 struct Reply {
@@ -140,11 +140,12 @@ fn format(params: &[(String, String)], headers: &HeaderMap) -> Result<(), Reply>
 }
 
 async fn lookup(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Path((entity, id)): Path<(String, String)>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = lookup_reply(&snapshot, entity, &id, &params, &headers)
         .await
         .unwrap_or_else(|e| e);
@@ -220,11 +221,12 @@ async fn lookup_reply(
 }
 
 async fn search(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Path(entity): Path<String>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = search_reply(&snapshot, entity, &params, &headers)
         .await
         .unwrap_or_else(|e| e);
@@ -306,10 +308,11 @@ const MAX_QUERY: usize = 2048;
 const MAX_WORDS: usize = 128;
 
 async fn genre_all(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = format(&params, &headers)
         .map(|_| {
             Reply::error(
@@ -322,10 +325,11 @@ async fn genre_all(
 }
 
 async fn not_found(
-    State(snapshot): State<Arc<Snapshot>>,
+    State(live): State<Arc<Live>>,
     Query(params): Params,
     headers: HeaderMap,
 ) -> Response {
+    let snapshot = live.get();
     let reply = format(&params, &headers)
         .map(|_| Reply::error(StatusCode::NOT_FOUND, "Not Found"))
         .unwrap_or_else(|e| e);
@@ -333,7 +337,7 @@ async fn not_found(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
@@ -378,7 +382,13 @@ mod tests {
         let dir: PathBuf =
             std::env::temp_dir().join(format!("reprise-server-api-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        fixture(&dir, "20261205-002220");
+        Arc::new(Snapshot::open(&dir).unwrap())
+    }
+
+    /// Writes the test snapshot to `dir`, for dump `dump`.
+    pub(crate) fn fixture(dir: &std::path::Path, dump: &str) {
+        std::fs::create_dir_all(dir).unwrap();
         let credit = |ids: &[&str]| {
             let names: Vec<String> = ids
                 .iter()
@@ -395,31 +405,30 @@ mod tests {
             both = credit(&[ARTIST, OTHER]),
             other = credit(&[OTHER]),
         );
-        store(&dir, "artist", &[(ARTIST, r#"{"name":"A"}"#.into())]);
-        store(&dir, "release", &[(RELEASE, release)]);
+        store(dir, "artist", &[(ARTIST, r#"{"name":"A"}"#.into())]);
+        store(dir, "release", &[(RELEASE, release)]);
         let genre = |name: &str| format!(r#"{{"genres":[{{"name":"{name}","count":1}}]}}"#);
         store(
-            &dir,
+            dir,
             "artist.misc",
             &[(ARTIST, genre("a")), (OTHER, genre("o"))],
         );
-        store(&dir, "label.misc", &[(LABEL, genre("l"))]);
-        store(&dir, "recording.misc", &[(RECORDING, genre("rec"))]);
-        store(&dir, "release.misc", &[(RELEASE, genre("r"))]);
-        store(&dir, "release-group.misc", &[]);
+        store(dir, "label.misc", &[(LABEL, genre("l"))]);
+        store(dir, "recording.misc", &[(RECORDING, genre("rec"))]);
+        store(dir, "release.misc", &[(RELEASE, genre("r"))]);
+        store(dir, "release-group.misc", &[]);
         let rels = r#"[{"type":"member of band","target-type":"artist","artist":{"name":"M"}},
             {"type":"official homepage","target-type":"url","url":{"resource":"https://example.org/"}}]"#;
-        store(&dir, "artist.rels", &[(ARTIST, rels.into())]);
+        store(dir, "artist.rels", &[(ARTIST, rels.into())]);
         for entity in LOOKED_UP {
-            let mut r = RedirectWriter::create(&dir, entity).unwrap();
+            let mut r = RedirectWriter::create(dir, entity).unwrap();
             if entity == "artist" {
                 r.add(parse_mbid(MERGED).unwrap(), parse_mbid(ARTIST).unwrap())
                     .unwrap();
             }
             r.finish().unwrap();
         }
-        Manifest::write(&dir, "20261205-002220", BTreeMap::new()).unwrap();
-        Arc::new(Snapshot::open(&dir).unwrap())
+        Manifest::write(dir, dump, BTreeMap::new()).unwrap();
     }
 
     async fn get(uri: &str, accept: Option<&str>) -> (StatusCode, HeaderMap, String) {
@@ -427,7 +436,7 @@ mod tests {
         if let Some(a) = accept {
             req = req.header(header::ACCEPT, a);
         }
-        let res = router(snapshot())
+        let res = router(Arc::new(Live::new(snapshot())))
             .oneshot(req.body(Body::empty()).unwrap())
             .await
             .unwrap();

@@ -2289,6 +2289,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "object_store",
  "reprise-snapshot",
  "serde_json",
  "tantivy",
@@ -2300,13 +2301,16 @@ dependencies = [
 name = "reprise-snapshot"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "icu_collator",
  "memmap2",
+ "object_store",
  "serde",
  "serde_json",
  "sha2",
  "tantivy",
  "thiserror",
+ "url",
  "zstd",
 ]
 
