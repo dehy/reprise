@@ -21,6 +21,7 @@ const ORDER = [
   'compatibility.md',
   'decisions.md',
   'hosting.md',
+  'self-hosting.md',
   'conventions.md',
   'open-questions.md',
   'roadmap/README.md',

@@ -37,13 +37,13 @@ Later, maybe, for very small or cold deployments: snapshots are immutable, so th
 
 | Part | Shape | Notes |
 |---|---|---|
-| Bucket | One Object Storage bucket, Paris | `snapshots/<dump-id>/`; keep the last 2 snapshots (lifecycle rule) |
-| Server | One small instance: 2 vCPU, 4 GB RAM, Block Storage sized for **two** snapshots | Two so a new snapshot is downloaded before the old one is dropped. More RAM only means more page cache |
-| Builder | A temporary, larger instance, twice a week, deleted when the build is uploaded | How it is started is an [open question](open-questions.md) |
+| Bucket | One private Object Storage bucket, Paris, in its own project | `snapshots/<dump-id>/`; the builder workflow keeps the last 2 snapshots |
+| Server | Next to Heron, on Heron's machine ([self-hosting](self-hosting.md)); or one small instance: 2 vCPU, 4 GB RAM, disk sized for **two** snapshots | Two so a new snapshot is downloaded before the old one is dropped. More RAM only means more page cache |
+| Builder | A temporary POP2-8C-32G instance with 250 GB, after each dump, deleted when the build is uploaded | Started by a GitHub Actions workflow ([builder](self-hosting.md#the-builder)) |
 
 Traffic between an instance and a bucket in the same region is not billed as internet egress; only users downloading snapshots from outside are.
 
-Rough monthly cost, to be measured: two 35 GB snapshots in the bucket ≈ €1 ([M3](roadmap/m3-search.md#measurements)), plus the server instance and its volume, plus a few hours of builder instance a month.
+Rough monthly cost, to be measured: two 35 GB snapshots in the bucket ≈ €1 ([M3](roadmap/m3-search.md#measurements)), about €5 of builder instance (two hours per dump at €0.29 an hour), and, for a server outside Scaleway, about €2 of egress (35 GB per dump beyond the 75 GB free each month).
 
 ## Sources
 

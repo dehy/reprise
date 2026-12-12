@@ -32,6 +32,18 @@ jobs:
       # The real binaries on the fixture snapshot: Heron's lookups and each error case.
       - run: scripts/smoke.sh
 
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t reprise:ci .
+      # Both binaries start in the runtime image, as its user.
+      - run: |
+          docker run --rm reprise:ci --version
+          docker run --rm --entrypoint reprise-build reprise:ci --version
+          test "$(docker run --rm --entrypoint id reprise:ci -u)" = 10001
+
   licenses:
     name: SPDX headers
     runs-on: ubuntu-latest

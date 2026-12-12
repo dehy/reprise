@@ -11,6 +11,7 @@ import { tableAfter, plain } from '../tables.mjs';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const repo = 'https://github.com/dehy/reprise';
+const heron = 'https://github.com/dehy/heron-broadcaster';
 // Builds run from site/; the repository root is one level up.
 const read = (path: string) => readFileSync(join(process.cwd(), '..', path), 'utf8');
 
@@ -66,10 +67,10 @@ const length = (ms: number) => {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Reprise: a small, read-only server for the MusicBrainz API</title>
+    <title>Reprise: MusicBrainz for Heron Broadcaster, on your own machine</title>
     <meta
       name="description"
-      content="Reprise answers the read-only MusicBrainz /ws/2 web service from a compact snapshot of the MusicBrainz dumps. One Rust binary, local disk, no database server."
+      content="Reprise is Heron Broadcaster's companion: it answers the MusicBrainz requests Heron makes from a compact snapshot of the MusicBrainz dumps, next to Heron, in one small container."
     />
     <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
     <script is:inline>
@@ -89,6 +90,7 @@ const length = (ms: number) => {
         Reprise
       </a>
       <nav aria-label="Main">
+        <a href={heron}>Heron Broadcaster</a>
         <a href={`${base}/docs/`}>Documentation</a>
         <a href={`${base}/docs/roadmap/`}>Roadmap</a>
         <a class="btn btn-quiet" href={repo}>GitHub</a>
@@ -99,16 +101,17 @@ const length = (ms: number) => {
       <section class="hero wrap">
         <div class="hero-text">
           <p class="status">
-            <span>In development</span>
+            <span>v0.1.0</span>
             {current && <span>{current.id}: {current.name.toLowerCase()}</span>}
           </p>
-          <h1>Your own MusicBrainz API, without the 350 GB mirror</h1>
+          <h1>MusicBrainz for Heron, on Heron's own machine</h1>
           <p class="lede">
-            Reprise answers the read-only <code>/ws/2</code> web service from a compact snapshot of the twice-weekly
-            MusicBrainz dumps. One Rust binary, a local disk, no database server.
+            Reprise is <a href={heron}>Heron Broadcaster</a>'s companion. It answers the MusicBrainz requests Heron
+            makes to identify a library, from a compact snapshot of the twice-weekly dumps. One small container next to
+            Heron; Heron changes one URL.
           </p>
           <div class="actions">
-            <a class="btn btn-primary" href={`${base}/docs/`}>Read the docs</a>
+            <a class="btn btn-primary" href={`${base}/docs/self-hosting/`}>Run it next to Heron</a>
             <a class="btn btn-secondary" href={repo}>Source on GitHub</a>
           </div>
         </div>
@@ -120,7 +123,7 @@ const length = (ms: number) => {
             </div>
           </div>
           <div class="sleeve">
-            <p class="request"><span class="verb">GET</span> /ws/2/release/{release.id.slice(0, 8)}…?inc=recordings</p>
+            <p class="request"><span class="verb">GET</span> /ws/2/release/{release.id.slice(0, 8)}…?inc=recordings+artist-credits+release-groups</p>
             <h2>{release.title}</h2>
             <p class="artist">{release.artist}</p>
             <p class="meta">{release.meta.join(' · ')}</p>
@@ -141,8 +144,8 @@ const length = (ms: number) => {
               ))
             }
             <div class="timing">
-              <span class="figure">0.10 ms</span>
-              <span class="caption">median release lookup in the M0 spike, warm cache, dump of 2026-12-05</span>
+              <span class="figure">0.9 ms</span>
+              <span class="caption">median for Heron's release lookup, 2 CPUs, cold cache, dump of 2026-12-10</span>
             </div>
           </div>
         </figure>
@@ -156,51 +159,49 @@ const length = (ms: number) => {
           <li>
             <h3>Build</h3>
             <p>
-              Twice a week, a temporary machine loads the new dump into DuckDB and writes every entity as one compressed
-              document, ready to serve.
+              After each dump, a scheduled workflow starts a temporary machine that writes the releases and artists Heron
+              looks up as compressed documents, and indexes the fields Heron searches.
             </p>
-            <p class="fig">Dump loaded in about 1 min. 6.0M release documents in about 6 min.</p>
+            <p class="fig">61 min on 8 vCPU and 32 GB, then the machine is deleted.</p>
           </li>
           <li>
             <h3>Publish</h3>
-            <p>The snapshot goes to object storage, immutable and named after its dump. The builder is deleted.</p>
-            <p class="fig">All releases: 6.9 GB with zstd and a trained dictionary.</p>
+            <p>The snapshot goes to a private bucket, immutable, named after its dump, every file listed with its hash.</p>
+            <p class="fig">35 GB, search indexes included.</p>
           </li>
           <li>
             <h3>Serve</h3>
             <p>
-              The server pulls the snapshot to its local disk, swaps it in atomically, and answers from memory-mapped
-              files.
+              Next to Heron, the server pulls each new snapshot, checks it, and switches to it without stopping. It
+              answers from memory-mapped files.
             </p>
-            <p class="fig">Release lookup p99: 2.5 ms. Recording search p50: 4.3 ms.</p>
+            <p class="fig">Search p50: 23 ms on 2 CPUs. Server memory: 44 MB.</p>
           </li>
         </ol>
         <p class="source">
-          Figures from the <a href={`${base}/docs/roadmap/m0-spike/`}>M0 spike</a>: dump 20261205-002220, 8 vCPU and 32 GB
-          RAM, one thread.
+          Figures from <a href={`${base}/docs/roadmap/m2-lookups/`}>M2</a> and
+          <a href={`${base}/docs/roadmap/m3-search/`}>M3</a>: dump 20261210-162346, Scaleway POP2-8C-32G, the server
+          limited to 2 CPUs.
         </p>
       </section>
 
       <section class="wrap size">
         <h2>Disk, for the same data</h2>
-        <div class="chart" role="img" aria-label="musicbrainz-docker needs about 350 GB of disk; a Reprise snapshot is estimated at 25 to 40 GB">
+        <div class="chart" role="img" aria-label="musicbrainz-docker needs about 350 GB of disk; Reprise's snapshot for Heron is 35 GB">
           <div class="row">
             <span class="name">musicbrainz-docker<span>PostgreSQL, Solr, Redis, the Perl server</span></span>
             <span class="bar"><span class="fill neutral" style="width: 100%"></span></span>
             <span class="value">350 GB</span>
           </div>
           <div class="row">
-            <span class="name">Reprise snapshot<span>Estimate from M0</span></span>
-            <span class="bar">
-              <span class="fill accent" style={`width: ${(25 / 350) * 100}%`}></span>
-              <span class="fill range" style={`left: ${(25 / 350) * 100}%; width: ${(15 / 350) * 100}%`}></span>
-            </span>
-            <span class="value">25–40 GB</span>
+            <span class="name">Reprise snapshot<span>Heron's lookups and searches</span></span>
+            <span class="bar"><span class="fill accent" style={`width: ${(35 / 350) * 100}%`}></span></span>
+            <span class="value">35 GB</span>
           </div>
         </div>
         <p class="source">
-          M0 built and measured the release and artist documents and the recording search index; the rest is
-          extrapolated. RAM: the mirror asks for 16 GB, Reprise targets 2 GB, to be measured in M1.
+          Measured on the dump of 2026-12-10. RAM: the mirror asks for 16 GB; Reprise's server stayed under 1 GB with
+          <code>MALLOC_ARENA_MAX=2</code>, even on the largest releases, plus page cache.
         </p>
       </section>
 
@@ -225,7 +226,7 @@ const length = (ms: number) => {
           <ol class="roadmap">
             {
               roadmap.map((m) => (
-                <li class={m.status === 'Done' ? 'done' : m.status === 'In progress' ? 'now' : ''}>
+                <li class={m.status === 'In progress' ? 'now' : m.status ? 'done' : ''}>
                   <span class="id">{m.id}</span>
                   <span class="name">{m.name}</span>
                   <span class="state">{m.status}</span>
@@ -618,10 +619,6 @@ const length = (ms: number) => {
   }
   .fill.accent {
     background: var(--accent);
-  }
-  .fill.range {
-    background: var(--accent);
-    opacity: 0.35;
   }
   .chart .value {
     font: 400 15px var(--sl-font-mono);
