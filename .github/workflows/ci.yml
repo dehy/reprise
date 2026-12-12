@@ -29,6 +29,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The real binaries on the fixture snapshot: Heron's lookups and each error case.
+      - run: scripts/smoke.sh
 
   licenses:
     name: SPDX headers

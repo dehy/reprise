@@ -1,0 +1,25 @@
+[package]
+name = "reprise-server"
+description = "Serves a Reprise snapshot over the MusicBrainz /ws/2 API."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+object_store.workspace = true
+reprise-snapshot.workspace = true
+serde_json.workspace = true
+tantivy.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }

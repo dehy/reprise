@@ -13,8 +13,8 @@ use crate::{Error, Result, io};
 
 /// Format version this code writes. A reader accepts any minor version of
 /// its own major version.
-pub const FORMAT_MAJOR: u32 = 1;
-pub const FORMAT_MINOR: u32 = 0;
+pub const FORMAT_MAJOR: u32 = 2;
+pub const FORMAT_MINOR: u32 = 1;
 pub const FILE_NAME: &str = "manifest.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +62,7 @@ fn list(dir: &Path, prefix: &str, out: &mut Vec<String>) -> Result<()> {
 }
 
 /// A manifest path is relative and stays inside the snapshot directory.
-fn safe(dir: &Path, rel: &str) -> Result<PathBuf> {
+pub fn safe(dir: &Path, rel: &str) -> Result<PathBuf> {
     let p = Path::new(rel);
     if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
         return Err(corrupt(
@@ -110,6 +110,19 @@ impl Manifest {
     /// Reads the manifest, checks its format version and that every file it
     /// lists is present with its size. Cheap: hashes nothing.
     pub fn open(dir: &Path) -> Result<Self> {
+        let manifest = Self::read(dir)?;
+        for f in &manifest.files {
+            let p = safe(dir, &f.path)?;
+            if io(&p, std::fs::metadata(&p))?.len() != f.size {
+                return Err(corrupt(&p, "size differs from the manifest"));
+            }
+        }
+        Ok(manifest)
+    }
+
+    /// Reads the manifest and checks its format version, not its files: what
+    /// a download needs before it has them.
+    pub fn read(dir: &Path) -> Result<Self> {
         let path = dir.join(FILE_NAME);
         let bytes = match std::fs::read(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -126,12 +139,6 @@ impl Manifest {
             .and_then(|m| m.parse().ok());
         if major != Some(FORMAT_MAJOR) {
             return Err(Error::UnsupportedFormat(manifest.format));
-        }
-        for f in &manifest.files {
-            let p = safe(dir, &f.path)?;
-            if io(&p, std::fs::metadata(&p))?.len() != f.size {
-                return Err(corrupt(&p, "size differs from the manifest"));
-            }
         }
         Ok(manifest)
     }
@@ -211,13 +218,15 @@ mod tests {
     fn refuses_an_unknown_major_version() {
         let dir = snapshot("version");
         let mut m = Manifest::write(&dir, "d", counts()).unwrap();
-        m.format = "2.0".to_owned();
-        std::fs::write(dir.join(FILE_NAME), serde_json::to_vec(&m).unwrap()).unwrap();
-        assert!(matches!(
-            Manifest::open(&dir),
-            Err(Error::UnsupportedFormat(v)) if v == "2.0"
-        ));
-        m.format = "1.7".to_owned();
+        for old_or_new in ["1.4", "3.0"] {
+            m.format = old_or_new.to_owned();
+            std::fs::write(dir.join(FILE_NAME), serde_json::to_vec(&m).unwrap()).unwrap();
+            assert!(matches!(
+                Manifest::open(&dir),
+                Err(Error::UnsupportedFormat(v)) if v == old_or_new
+            ));
+        }
+        m.format = "2.7".to_owned();
         std::fs::write(dir.join(FILE_NAME), serde_json::to_vec(&m).unwrap()).unwrap();
         assert!(Manifest::open(&dir).is_ok());
     }

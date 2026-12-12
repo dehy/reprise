@@ -9,11 +9,16 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+icu_collator.workspace = true
 memmap2.workspace = true
+object_store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tantivy.workspace = true
 thiserror.workspace = true
+url.workspace = true
 zstd.workspace = true
 
 [lints]

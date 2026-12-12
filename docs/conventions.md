@@ -31,6 +31,7 @@
 
 - Unit tests per crate.
 - **Fixtures**: small, hand-made excerpts of dump tables in `tests/fixtures/`, enough to build a tiny snapshot in CI. Never a real dump in the repository.
+- **Smoke test**: `scripts/smoke.sh` builds the fixture snapshot with `reprise-build`, starts `reprise-server` on it and compares the answers to the requests in `tests/smoke/requests.txt` with `tests/smoke/expected.txt`, status and body. CI runs it. After a change that should alter answers, `UPDATE=1 scripts/smoke.sh` rewrites the expected answers: review that diff like code.
 - **Compatibility fixtures**: responses recorded from the oracle mirror for the same fixture data, compared structurally. See [API compatibility](compatibility.md#how-we-test-it).
 - **Benchmarks** on a real dump, before each release, with figures written in the release notes.
 - Anything that calls musicbrainz.org stays under 1 request per second and sends a `User-Agent` naming Reprise.

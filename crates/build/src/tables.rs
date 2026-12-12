@@ -20,36 +20,21 @@ pub const SCHEMA_SEQUENCE: u32 = 31;
 /// `name:type` with `i` integer, `s` smallint, `l` bigint, `b` boolean, `u` uuid.
 const TABLES: &str = "
 core area id:i gid:u name type:i edits_pending:i last_updated begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s ended:b comment
-core area_type id:i name parent:i child_order:i description gid:u
-core area_gid_redirect gid:u new_id:i created
 core iso_3166_1 area:i code
-core iso_3166_2 area:i code
-core iso_3166_3 area:i code
 core artist id:i gid:u name sort_name begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s type:i area:i gender:i comment edits_pending:i last_updated ended:b begin_area:i end_area:i
 core artist_type id:i name parent:i child_order:i description gid:u
 core artist_ipi artist:i ipi edits_pending:i created
 core artist_isni artist:i isni edits_pending:i created
 core artist_gid_redirect gid:u new_id:i created
 core gender id:i name parent:i child_order:i description gid:u
-core artist_credit id:i name artist_count:s ref_count:i created edits_pending:i gid:u
 core artist_credit_name artist_credit:i position:s artist:i name join_phrase
-core event id:i gid:u name begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s time type:i cancelled:b setlist comment edits_pending:i last_updated ended:b
-core event_type id:i name parent:i child_order:i description gid:u
-core event_gid_redirect gid:u new_id:i created
+core artist_credit id:i name artist_count:s ref_count:i created edits_pending:i gid:u
+core artist_alias id:i artist:i name locale edits_pending:i last_updated type:i sort_name begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s primary_for_locale:b ended:b
+core artist_alias_type id:i name parent:i child_order:i description gid:u
 core genre id:i gid:u name comment edits_pending:i last_updated
-core instrument id:i gid:u name type:i edits_pending:i last_updated comment description
-core instrument_type id:i name parent:i child_order:i description gid:u
-core instrument_gid_redirect gid:u new_id:i created
 core label id:i gid:u name begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s label_code:i type:i area:i comment edits_pending:i last_updated ended:b
 core label_type id:i name parent:i child_order:i description gid:u
-core label_ipi label:i ipi edits_pending:i created
-core label_isni label:i isni edits_pending:i created
-core label_gid_redirect gid:u new_id:i created
-core place id:i gid:u name type:i address area:i coordinates comment edits_pending:i last_updated begin_date_year:s begin_date_month:s begin_date_day:s end_date_year:s end_date_month:s end_date_day:s ended:b
-core place_type id:i name parent:i child_order:i description gid:u
-core place_gid_redirect gid:u new_id:i created
 core recording id:i gid:u name artist_credit:i length:i comment edits_pending:i last_updated video:b
-core recording_gid_redirect gid:u new_id:i created
 core release id:i gid:u name artist_credit:i release_group:i status:i packaging:i language:i script:i barcode comment edits_pending:i quality:s last_updated
 core release_status id:i name parent:i child_order:i description gid:u
 core release_packaging id:i name parent:i child_order:i description gid:u
@@ -60,26 +45,15 @@ core release_gid_redirect gid:u new_id:i created
 core language id:i iso_code_2t iso_code_2b iso_code_1 name frequency:s iso_code_3
 core script id:i iso_code iso_number name frequency:s
 core medium id:i release:i position:i format:i name edits_pending:i last_updated track_count:i gid:u
+core medium_cdtoc id:i medium:i cdtoc:i edits_pending:i last_updated
 core medium_format id:i name parent:i child_order:i year:s has_discids:b description gid:u
 core track id:i gid:u recording:i medium:i position:i number name artist_credit:i length:i edits_pending:i last_updated is_data_track:b
 core release_group id:i gid:u name artist_credit:i type:i comment edits_pending:i last_updated
 core release_group_primary_type id:i name parent:i child_order:i description gid:u
 core release_group_secondary_type id:i name parent:i child_order:i description gid:u
 core release_group_secondary_type_join release_group:i secondary_type:i created
-core release_group_gid_redirect gid:u new_id:i created
-core series id:i gid:u name comment type:i ordering_type:i edits_pending:i last_updated
-core series_type id:i name entity_type parent:i child_order:i description gid:u
-core series_gid_redirect gid:u new_id:i created
-core work id:i gid:u name type:i comment edits_pending:i last_updated
-core work_type id:i name parent:i child_order:i description gid:u
-core work_language work:i language:i edits_pending:i created
-core iswc id:i work:i iswc edits_pending:i created
-core work_attribute id:i work:i work_attribute_type:i work_attribute_type_allowed_value:i work_attribute_text
-core work_attribute_type id:i name comment free_text:b parent:i child_order:i description gid:u
-core work_attribute_type_allowed_value id:i work_attribute_type:i value parent:i child_order:i description gid:u
-core work_gid_redirect gid:u new_id:i created
 core url id:i gid:u url edits_pending:i last_updated
-core url_gid_redirect gid:u new_id:i created
+core isrc id:i recording:i isrc edits_pending:i created
 derived release_meta id:i date_added info_url amazon_asin cover_art_presence
 derived release_group_meta id:i release_count:i first_release_date_year:s first_release_date_month:s first_release_date_day:s rating:s rating_count:i
 caa cover_art_archive.cover_art id:l release:i comment edit:i ordering:i date_uploaded edits_pending:i mime_type filesize:i thumb_250_filesize:i thumb_500_filesize:i thumb_1200_filesize:i
@@ -87,28 +61,62 @@ caa cover_art_archive.cover_art_type id:l type_id:i
 caa cover_art_archive.art_type id:i name parent:i child_order:i description gid:u
 ";
 
+/// Entity types whose genres a release lookup shows: the release, its
+/// release group, labels, recordings and artists.
+pub const GENRED: [&str; 5] = ["artist", "label", "recording", "release", "release_group"];
+
+/// The relationship tables an artist lookup reads, for `artist-rels` and
+/// `url-rels`.
+pub const LINKS: [&str; 2] = ["l_artist_artist", "l_artist_url"];
+
+/// The tables that have the same layout for each entity type, and the
+/// relationship tables, in the format of `TABLES`.
+fn per_entity() -> String {
+    let mut spec = String::from("derived tag id:i name ref_count:i\n");
+    for e in GENRED {
+        spec += &format!("derived {e}_tag {e}:i tag:i count:i last_updated\n");
+    }
+    spec += "core link id:i link_type:i begin_date_year:s begin_date_month:s begin_date_day:s \
+             end_date_year:s end_date_month:s end_date_day:s attribute_count:i created ended:b\n\
+             core link_type id:i parent:i child_order:i gid:u entity_type0 entity_type1 name description \
+             link_phrase reverse_link_phrase long_link_phrase last_updated is_deprecated:b has_dates:b \
+             entity0_cardinality:s entity1_cardinality:s\n\
+             core link_attribute_type id:i parent:i root:i child_order:i gid:u name description last_updated\n\
+             core link_attribute link:i attribute_type:i created\n\
+             core link_attribute_credit link:i attribute_type:i credited_as\n\
+             core link_creditable_attribute_type attribute_type:i\n\
+             core link_attribute_text_value link:i attribute_type:i text_value\n";
+    for l in LINKS {
+        spec += &format!(
+            "core {l} id:i link:i entity0:i entity1:i edits_pending:i last_updated \
+             link_order:i entity0_credit entity1_credit\n"
+        );
+    }
+    spec
+}
+
 pub struct Table {
-    pub archive: &'static str,
+    pub archive: String,
     /// The file name in the dump, like `cover_art_archive.cover_art`.
-    pub file: &'static str,
-    pub columns: Vec<(&'static str, &'static str)>,
+    pub file: String,
+    pub columns: Vec<(String, &'static str)>,
 }
 
 impl Table {
     /// The DuckDB table: the file name without its PostgreSQL schema.
-    pub fn name(&self) -> &'static str {
-        self.file.rsplit('.').next().unwrap_or(self.file)
+    pub fn name(&self) -> &str {
+        self.file.rsplit('.').next().unwrap_or(&self.file)
     }
 }
 
 pub fn tables() -> Vec<Table> {
-    TABLES
+    format!("{TABLES}{}", per_entity())
         .lines()
         .filter(|l| !l.is_empty())
         .map(|line| {
             let mut words = line.split(' ');
-            let archive = words.next().unwrap_or_default();
-            let file = words.next().unwrap_or_default();
+            let archive = words.next().unwrap_or_default().to_owned();
+            let file = words.next().unwrap_or_default().to_owned();
             let columns = words
                 .map(|c| {
                     let (name, ty) = c.split_once(':').unwrap_or((c, ""));
@@ -120,7 +128,7 @@ pub fn tables() -> Vec<Table> {
                         "u" => "UUID",
                         _ => "VARCHAR",
                     };
-                    (name, ty)
+                    (name.to_owned(), ty)
                 })
                 .collect();
             Table {
@@ -205,7 +213,7 @@ pub fn load(db: &duckdb::Connection, dir: &Path) -> Result<()> {
           ELSE x END;",
     )?;
     for t in tables() {
-        let path = dir.join("mbdump").join(t.file);
+        let path = dir.join("mbdump").join(&t.file);
         check_columns(&path, t.columns.len())?;
         let spec: Vec<String> = t
             .columns
@@ -256,10 +264,10 @@ mod tests {
     #[test]
     fn every_table_is_well_formed() {
         let tables = tables();
-        assert!(tables.len() > 60);
+        assert_eq!(tables.len(), 55);
         for t in &tables {
             assert!(
-                ["core", "derived", "caa"].contains(&t.archive),
+                ["core", "derived", "caa"].contains(&t.archive.as_str()),
                 "{}",
                 t.file
             );

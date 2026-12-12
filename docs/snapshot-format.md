@@ -2,7 +2,7 @@
 
 How Reprise answers a lookup in a tenth of a millisecond: the work is done once, when the snapshot is built, and a request only reads what was prepared for it.
 
-> **Status.** The document store, redirects and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Browse indexes, secondary keys and search are planned and described at the end.
+> **Status.** The document store, redirects, misc stores and the manifest below are implemented (`crates/snapshot`), measured on a real dump, and [chosen over SQLite](decisions.md). Browse indexes, secondary keys and search are planned and described at the end.
 
 ## The idea: answer from prepared documents
 
@@ -56,6 +56,7 @@ document i = docs[end(i-1) … end(i)]                  (example values)
 | **One zstd frame per document** | Each document decompresses on its own, so a lookup never reads its neighbours. |
 | **One dictionary per entity type** | A single small document compresses poorly: the compressor has seen nothing like it before. A dictionary trained on 100,000 documents of the same type gives it that knowledge: releases shrink from 9.7 GB to 6.9 GB, artists from 1.0 GB to 0.44 GB. |
 | **Memory-mapped files** | The kernel's page cache is the only cache. The process itself holds 8 MB with one thread, 26 MB with eight: the files' pages are shared, cached when there is memory and dropped when there is not. |
+| **Random-access advice** | The files are mapped with `MADV_RANDOM`, so the kernel reads only the pages a lookup touches. Without it, it read 345 KB around each one; with 4 GB of memory, release lookups fell from 10,900 to 660 a second ([M2 measurements](roadmap/m2-lookups.md#measurements)). |
 | **Immutable files** | No locks, no journal, no write path: any number of threads read at once. A new dump is a new directory, swapped in whole. |
 
 ### Integrity
@@ -70,13 +71,49 @@ When MusicBrainz merges two entities, the MBID of the one that disappears keeps 
 
 The server (from M2) will search the documents first and, on a miss, the redirects, with the same binary search, then read the current entity's document. MusicBrainz points every redirect at the entity that survived, so there is never a chain to follow.
 
+## Misc stores
+
+`<entity>.misc` holds what `inc=genres` adds to a release lookup, for the release and the entities it shows: a document store with their MBIDs, read only when `genres` is asked for. Releases, release groups, recordings, labels and artists have one.
+
+```json
+{"genres": [{"id": "…", "name": "rock", "disambiguation": "", "count": 3}]}
+```
+
+Only entities with at least one genre have a document; the server answers the others with `[]`. Until format 2.0 these stores also held aliases, annotations, tags and ratings, for every entity type.
+
+They are stores of their own, not keys of the entity's document, so a lookup without these values reads and decompresses no more than before, and the server can put the `id` in front of the stored bytes without parsing them. With every misc value, on the 2026-12-05 dump, they were 2.5 GB of JSON before compression ([measurements](roadmap/m2-lookups.md#measurements)).
+
+## Relationship stores
+
+`artist.rels` holds what `artist-rels` and `url-rels` add: for each artist with relationships to artists or urls, the list of them in MusicBrainz's order ([compatibility](compatibility.md#lookups)), each with its target's short form embedded, as the [linked-entity decision](decisions.md) asks. Until format 2.0 every entity type had one, with every target type.
+
+```json
+[{"type": "member of band", "type-id": "…", "direction": "backward", "begin": null, "end": null, "ended": false,
+  "attributes": [], "attribute-values": {}, "attribute-ids": {}, "source-credit": "", "target-credit": "",
+  "target-type": "artist", "artist": {"id": "…", "name": "…", "sort-name": "…", "disambiguation": "",
+  "type": "Person", "type-id": "…", "country": "GB"}}]
+```
+
+The server keeps the relationships whose target type was asked for.
+
+## Search indexes
+
+`search/release/` and `search/recording/` are [Tantivy](https://github.com/quickwit-oss/tantivy) indexes, one segment each, built by `reprise-build` with the snapshot ([M3](roadmap/m3-search.md)). A document per release or recording holds:
+
+- the fields Heron's queries use, indexed, not stored: `release` and `artist` for releases; `recording`, `artist`, `release`, `comment`, `status`, `primarytype`, `rgid` and `reid` for recordings, with those of every release a recording is on;
+- `hit`, stored, not indexed: the hit as the search answers it, JSON starting with its `id` (`{"id":"<MBID>"`), after which the server adds the `score`.
+
+Hits are stored with zstd in 64 KB blocks.
+
+Text fields are split into words of letters and digits, lowercased and folded to ASCII (analyser `mb_text`); `status` and `primarytype` are lowercased whole (`mb_keyword`); MBIDs are indexed as they are. The analysers are registered by name by `reprise_snapshot::search`, so the builder and the server analyse alike. Tantivy names its files at random: two builds of the same dump have the same documents, not the same bytes.
+
 ## Manifest
 
 `manifest.json` describes the snapshot and is written last, by an atomic rename: a directory without one is an incomplete snapshot and is never served.
 
 ```json
 {
-  "format": "1.0",
+  "format": "2.1",
   "dump": "20261205-002220",
   "counts": { "artist": 3061239, "release": 5986825 },
   "files": [
@@ -93,6 +130,8 @@ The server (from M2) will search the documents first and, on a miss, the redirec
 | **SHA-256** | Once, after a download | A file's content differs from the manifest. |
 
 The manifest holds no build time or host name, so the same dump gives the same manifest.
+
+Versions: **1.0** (M1) documents and redirects; **1.1** (M2) adds the misc stores; **1.2** (M2) adds the relationship stores; **1.3** (M2) adds `cardinality.json`; **1.4** (M2) adds the linked lists; **2.0** (M2) keeps only what Heron's queries read: artist and release documents and redirects, genres in the misc stores, `artist.rels` with artist and url targets; **2.1** (M3) adds the search indexes; on a snapshot without them, the server answers searches with `501`. A server cannot open a snapshot older than the stores it reads: it is missing their files, and says so.
 
 ## Measured against SQLite
 
@@ -113,13 +152,3 @@ SQLite reads two B-trees per lookup (the MBID index, then the table) in 64 KB pa
 - **Read-only by design.** Changing one document means building a new snapshot. That is the point: the data changes twice a week, with each dump.
 - **A document is decompressed whole.** Very large releases (box sets with thousands of tracks) cost more to read than the median; they are rare.
 - **Each document records its size** in its zstd frame, so the reader allocates exactly what it needs. It refuses a size over 256 MB, far above any real document, so a corrupt frame cannot make it allocate without bound.
-
-## Planned
-
-The same principles (built once, sorted, memory-mapped, immutable) apply to the other parts of a snapshot, built in later milestones:
-
-| Part | Shape | Milestone |
-|---|---|---|
-| **Browse indexes** | Sorted (linked entity, sort key) → MBID, so a page of results is a range read | M5 |
-| **Secondary keys** | Sorted disc ID, ISRC, ISWC and URL → MBIDs | M5 |
-| **Search** | One Tantivy full-text index per entity type, with MusicBrainz's field names | M6 |
