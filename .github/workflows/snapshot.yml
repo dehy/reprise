@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Every day, if MusicBrainz published a dump that is not in the bucket yet:
+# starts a temporary Scaleway instance that builds its snapshot and uploads
+# it (scripts/build-snapshot.sh), waits for it, deletes it, and keeps the two
+# newest snapshots in the bucket. See docs/self-hosting.md.
+#
+# Repository secrets: SCW_ACCESS_KEY, SCW_SECRET_KEY (an API key allowed
+# instances, block storage and object storage in one project).
+# Repository variables: SCW_ORGANIZATION_ID, SCW_PROJECT_ID, REPRISE_BUCKET.
+
+name: Snapshot
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dump:
+        description: Dump id, like 20261210-162346; empty for the latest
+        required: false
+
+concurrency:
+  group: snapshot
+
+permissions:
+  contents: read
+
+env:
+  SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+  SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+  SCW_DEFAULT_ORGANIZATION_ID: ${{ vars.SCW_ORGANIZATION_ID }}
+  SCW_DEFAULT_PROJECT_ID: ${{ vars.SCW_PROJECT_ID }}
+  SCW_DEFAULT_ZONE: fr-par-1
+  SCW_DEFAULT_REGION: fr-par
+  AWS_ACCESS_KEY_ID: ${{ secrets.SCW_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SECRET_KEY }}
+  AWS_REGION: fr-par
+  AWS_ENDPOINT: https://s3.fr-par.scw.cloud
+  AWS_ENDPOINT_URL: https://s3.fr-par.scw.cloud
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+  BUCKET: ${{ vars.REPRISE_BUCKET }}
+
+jobs:
+  snapshot:
+    name: Build and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Which dump
+        id: dump
+        env:
+          ASKED: ${{ inputs.dump }}
+        run: |
+          id="${ASKED:-$(curl -sSf https://data.metabrainz.org/pub/musicbrainz/data/fullexport/LATEST)}"
+          [[ "$id" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { echo "not a dump id: $id"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          if aws s3api head-object --bucket "$BUCKET" --key "snapshots/$id/manifest.json" > /dev/null 2>&1; then
+            echo "dump $id is already published"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the Scaleway CLI
+        if: steps.dump.outputs.build == 'true'
+        run: |
+          curl -sSfL -o scw https://github.com/scaleway/scaleway-cli/releases/download/v2.66.0/scaleway-cli_2.66.0_linux_amd64
+          echo "4d7891fe42ea4d4507fc50df678e9acc000d00780074fb38618ea69d0789fb14  scw" | sha256sum -c
+          sudo install scw /usr/local/bin/scw
+
+      - name: Start the builder
+        id: server
+        if: steps.dump.outputs.build == 'true'
+        env:
+          DUMP: ${{ steps.dump.outputs.id }}
+        run: |
+          aws s3 rm "s3://$BUCKET/status/$DUMP"
+          aws s3 rm "s3://$BUCKET/status/$DUMP.log"
+          umask 077
+          {
+            echo '#!/bin/bash'
+            for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION AWS_ENDPOINT; do
+              printf 'export %s=%q\n' "$v" "${!v}"
+            done
+            printf 'export REPRISE_BUCKET=%q REPRISE_DUMP=%q REPRISE_REF=%q\n' "$BUCKET" "$DUMP" "$GITHUB_SHA"
+            cat scripts/build-snapshot.sh
+          } > user-data
+          id=$(scw instance server create type=POP2-8C-32G image=ubuntu_noble root-volume=sbs:250GB \
+            name="reprise-builder-$DUMP" ip=new cloud-init=@user-data -o json | jq -r .id)
+          rm user-data
+          if [ -z "$id" ] || [ "$id" = null ]; then exit 1; fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "instance $id started"
+
+      - name: Wait for the build
+        if: steps.dump.outputs.build == 'true'
+        env:
+          DUMP: ${{ steps.dump.outputs.id }}
+        run: |
+          status=timeout
+          # About 2 hours expected (compile, fetch, build, upload); 4.5 at most.
+          for _ in $(seq 270); do
+            if s=$(aws s3 cp "s3://$BUCKET/status/$DUMP" - 2> /dev/null); then status=$s; break; fi
+            sleep 60
+          done
+          aws s3 cp "s3://$BUCKET/status/$DUMP.log" - 2> /dev/null | tail -n 80 || true
+          echo "builder: $status"
+          [ "$status" = ok ]
+
+      - name: Delete the builder
+        if: always() && steps.server.outputs.id != ''
+        run: scw instance server terminate "${{ steps.server.outputs.id }}" with-ip=true with-block=true
+
+      - name: Keep the two newest snapshots
+        if: steps.dump.outputs.build == 'true'
+        run: |
+          aws s3 ls "s3://$BUCKET/snapshots/" | awk '$1 == "PRE" { print $2 }' | tr -d / |
+            grep -E '^[0-9]{8}-[0-9]{6}$' | sort | head -n -2 |
+            while read -r old; do aws s3 rm --recursive "s3://$BUCKET/snapshots/$old/"; done
