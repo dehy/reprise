@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tantivy::indexer::NoMergePolicy;
-use tantivy::{Index, TantivyDocument};
+use tantivy::store::{Compressor, ZstdCompressor};
+use tantivy::{Index, IndexSettings, TantivyDocument};
 
 const PRELUDE: &str = include_str!("../sql/search-prelude.sql");
 
@@ -37,7 +38,19 @@ pub fn build(db: &duckdb::Connection, work: &Path, out: &Path) -> Result<Vec<(St
         eprintln!("indexing {entity}");
         let dir = out.join("search").join(entity);
         std::fs::create_dir_all(&dir)?;
-        let index = Index::create_in_dir(&dir, search::schema(entity))?;
+        // zstd in 64 KB blocks: half the size of Tantivy's default (LZ4,
+        // 16 KB) on recording hits, measured on 1,619 of them.
+        let settings = IndexSettings {
+            docstore_compression: Compressor::Zstd(ZstdCompressor {
+                compression_level: Some(3),
+            }),
+            docstore_blocksize: 64 * 1024,
+            ..IndexSettings::default()
+        };
+        let index = Index::builder()
+            .schema(search::schema(entity))
+            .settings(settings)
+            .create_in_dir(&dir)?;
         search::register(&index);
         let schema = index.schema();
         let mut writer = index.writer::<TantivyDocument>(WRITER_MEMORY)?;
@@ -58,7 +71,7 @@ pub fn build(db: &duckdb::Connection, work: &Path, out: &Path) -> Result<Vec<(St
                 let row: BTreeMap<&str, &RawValue> = serde_json::from_str(&line)?;
                 let mut doc = TantivyDocument::new();
                 for (name, raw) in row {
-                    let field = schema.get_field(if name == "id" { "mbid" } else { name })?;
+                    let field = schema.get_field(name)?;
                     if name == "hit" {
                         // As written, in MusicBrainz's key order; see search-recording.sql.
                         doc.add_text(

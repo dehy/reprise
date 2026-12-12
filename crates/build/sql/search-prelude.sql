@@ -10,14 +10,12 @@ SELECT a.id, nn({'id': a.gid::VARCHAR, 'name': a.name, 'sort-name': a.name, 'iso
 FROM area a
 LEFT JOIN (SELECT area, list(code ORDER BY code) AS codes FROM iso_3166_1 GROUP BY area) i ON i.area = a.id;
 
--- A release's events, earliest first, and its first date and country.
+-- A release's events, earliest first, and its first date and country. Search
+-- hits show only the events with a country; one without a date has `""`.
 CREATE OR REPLACE TABLE event_search AS
 WITH e AS (
-  SELECT release, country, dkey(date_year, date_month, date_day) AS k, d(date_year, date_month, date_day) AS date
+  SELECT release, country, dkey(date_year, date_month, date_day) AS k, coalesce(d(date_year, date_month, date_day), '') AS date
   FROM release_country
-  UNION ALL
-  SELECT release, NULL, dkey(date_year, date_month, date_day), d(date_year, date_month, date_day)
-  FROM release_unknown_country
 )
 SELECT e.release,
   list(nn({'date': e.date, 'area': ar.doc}) ORDER BY e.k NULLS LAST, a.name NULLS LAST) AS events,
@@ -33,10 +31,15 @@ GROUP BY e.release;
 -- aliases (recording hits) or without (release hits).
 CREATE OR REPLACE TABLE ac_search AS
 WITH al AS (
-  SELECT x.artist, list({'sort-name': x.sort_name, 'type-id': t.gid::VARCHAR, 'name': x.name, 'locale': x.locale,
-      'type': t.name, 'primary': CASE WHEN x.primary_for_locale THEN true END,
-      'begin-date': d(x.begin_date_year, x.begin_date_month, x.begin_date_day),
-      'end-date': d(x.end_date_year, x.end_date_month, x.end_date_day)} ORDER BY x.id) AS v
+  -- Nulls stay in aliases, but an alias without a type has no `type-id`.
+  SELECT x.artist, list(CASE WHEN t.gid IS NULL THEN to_json({'sort-name': x.sort_name, 'name': x.name,
+        'locale': x.locale, 'type': NULL::VARCHAR, 'primary': CASE WHEN x.primary_for_locale THEN true END,
+        'begin-date': d(x.begin_date_year, x.begin_date_month, x.begin_date_day),
+        'end-date': d(x.end_date_year, x.end_date_month, x.end_date_day)})
+      ELSE to_json({'sort-name': x.sort_name, 'type-id': t.gid::VARCHAR, 'name': x.name, 'locale': x.locale,
+        'type': t.name, 'primary': CASE WHEN x.primary_for_locale THEN true END,
+        'begin-date': d(x.begin_date_year, x.begin_date_month, x.begin_date_day),
+        'end-date': d(x.end_date_year, x.end_date_month, x.end_date_day)}) END ORDER BY x.id) AS v
   FROM artist_alias x LEFT JOIN artist_alias_type t ON t.id = x.type
   GROUP BY x.artist
 )
@@ -55,10 +58,10 @@ LEFT JOIN al ON al.artist = a.id
 GROUP BY n.artist_credit;
 
 -- A release group in a hit. `type-id` is MusicBrainz's older single type:
--- a secondary type when there is one, else the primary type.
+-- an album's secondary type when it has one, else the primary type.
 CREATE OR REPLACE TABLE rg_search AS
 SELECT rg.id, rg.gid, pt.name AS ptype, nn({
-  'id': rg.gid::VARCHAR, 'type-id': coalesce(st.ids[1], pt.gid::VARCHAR), 'primary-type-id': pt.gid::VARCHAR,
+  'id': rg.gid::VARCHAR, 'type-id': CASE WHEN pt.name = 'Album' AND st.ids IS NOT NULL THEN st.ids[1] ELSE pt.gid::VARCHAR END, 'primary-type-id': pt.gid::VARCHAR,
   'title': rg.name, 'disambiguation': nullif(rg.comment, ''), 'primary-type': pt.name,
   'secondary-types': st.names, 'secondary-type-ids': st.ids
 }) AS doc

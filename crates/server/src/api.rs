@@ -254,7 +254,16 @@ async fn search_reply(
             "{entity} searches are not available on Reprise."
         )));
     }
-    let query = crate::query::parse(text).ok_or_else(|| not_served(QUERY_NOT_SERVED))?;
+    // Each word costs a pass over its matches: 1,000 × "a" took 4.4 s on the
+    // real dump. Heron's queries are at most 330 bytes and 48 words.
+    let words = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .count();
+    let query = (text.len() <= MAX_QUERY && words <= MAX_WORDS)
+        .then(|| crate::query::parse(text))
+        .flatten()
+        .ok_or_else(|| not_served(QUERY_NOT_SERVED))?;
     // MusicBrainz's bounds: 1 to 100 hits, 25 by default.
     let limit = param(params, "limit")
         .and_then(|l| l.parse::<usize>().ok())
@@ -290,6 +299,11 @@ async fn search_reply(
 
 /// Paging deeper keeps every hit before the page in memory.
 const MAX_OFFSET: usize = 10_000;
+/// Longest search query served, in bytes.
+const MAX_QUERY: usize = 2048;
+/// Most words in a search query served: an upper bound on its terms, since
+/// the text analyser splits on what is not a letter or a digit.
+const MAX_WORDS: usize = 128;
 
 async fn genre_all(
     State(snapshot): State<Arc<Snapshot>>,

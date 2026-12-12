@@ -14,6 +14,9 @@ use tantivy::{Index, IndexReader, TantivyDocument, Term};
 
 use crate::query::{Query, Value};
 
+/// `{"id":"<36-character MBID>"`, the start of every hit.
+const ID_PREFIX: usize = 7 + 36 + 1;
+
 pub struct Searcher {
     entity: &'static str,
     index: Index,
@@ -50,30 +53,30 @@ impl Searcher {
             &(TopDocs::with_limit(offset + limit).order_by_score(), Count),
         )?;
         let best = top.first().map_or(0.0, |(s, _)| *s);
-        let (hit, mbid) = (
-            search::field(&self.index, "hit")?,
-            search::field(&self.index, "mbid")?,
-        );
+        let hit = search::field(&self.index, "hit")?;
         let mut out = format!(
             "{{\"created\":\"{}\",\"count\":{count},\"offset\":{offset},\"{entity}s\":[",
             created()
         )
         .into_bytes();
-        for (i, (score, address)) in top.into_iter().skip(offset).enumerate() {
+        let mut page = Vec::new();
+        for (score, address) in top.into_iter().skip(offset) {
             let doc: TantivyDocument = searcher.doc::<TantivyDocument>(address)?;
             let text = doc
                 .get_first(hit)
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("{entity} {address:?}: no hit"))?;
-            let id = doc
-                .get_first(mbid)
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
+                .ok_or_else(|| anyhow!("{entity} {address:?}: no hit"))?
+                .to_owned();
+            page.push((score, text));
+        }
+        // Equal scores by MBID: the index's order changes from build to build.
+        page.sort_by(|(a, x), (b, y)| b.total_cmp(a).then_with(|| x.cmp(y)));
+        for (i, (score, text)) in page.iter().enumerate() {
             // Hits start with their id; the score follows it, as on MusicBrainz.
-            let prefix = format!("{{\"id\":\"{id}\"");
-            let rest = text
-                .strip_prefix(&prefix)
-                .ok_or_else(|| anyhow!("{entity} {id}: hit without its id first"))?;
+            let (prefix, rest) = text
+                .split_at_checked(ID_PREFIX)
+                .filter(|(p, _)| p.starts_with("{\"id\":\"") && p.ends_with('"'))
+                .ok_or_else(|| anyhow!("{entity}: hit without its id first"))?;
             if i > 0 {
                 out.push(b',');
             }

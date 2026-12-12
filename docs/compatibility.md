@@ -102,6 +102,20 @@ What `artist-rels` and `url-rels` add to an artist, from real lookups of an arti
 - **Order**: by target type, in alphabetical order (`area`, `artist`, … `work`), then by relationship type name, begin date, end date (unknown dates last), `ended`, the target's name (an artist's sort name, a url's address) in MusicBrainz's collation, then by internal id.
 **MusicBrainz's collation** (`COLLATE musicbrainz`) is ICU's root order with numbers compared by value and lowercase first: `Series 9` comes before `Series 21`. Reprise computes ICU sort keys with the same settings (`icu_collator`) for relationship targets. Its ICU data may be a different version than the oracle's PostgreSQL: the corpus shows whether any name sorts differently.
 
+## Searches
+
+Heron's searches ([M3](roadmap/m3-search.md)): `release` and `recording`, `query` in the forms Heron sends, `limit` (1 to 100, 25 by default) and `offset`. The answer is `{"created", "count", "offset", "releases"|"recordings": [hits]}`, each hit with its `score`: `trunc(100 × score / best score)`, so the best hit has 100.
+
+Hits have MusicBrainz's search shape, not the lookup shape, as musicbrainz.org answered on 2026-12-10:
+
+- keys in MusicBrainz's order, and keys without a value left out, except a recording's `"video": null` and the members of an alias;
+- an alias without a type has no `type-id` (but `"type": null`);
+- a recording hit lists every release the recording is on, each with the one medium and track it is on (`track-offset` is the number of tracks before it); its credited artists carry all their aliases;
+- a release's `date`, `country` and `release-events` come from its events with a country only, and an event without a date has `"date": ""`; a recording's `first-release-date` comes from all of them;
+- `count` on a release is its number of media; a release hit's media have `disc-count`, their number of disc IDs; a release group's `type-id` is its secondary type's for an album that has one, else its primary type's; an empty `text-representation` is left out.
+
+MusicBrainz leaves some lists unordered: a recording hit's releases, an artist's aliases and the tags. Reprise orders them by internal id; the comparison with the oracle treats them as sets. Hits with equal scores come in MusicBrainz's index order, which Reprise cannot know: at a page's edge, a tie can bring in a different hit.
+
 ## Errors
 
 Measured on musicbrainz.org on 2026-12-10, with `fmt=json`. The body is `{"error": "<message>", "help": "For usage, please see: https://musicbrainz.org/development/mmd"}` (key order varies), served as `application/json; charset=utf-8`.
@@ -155,5 +169,5 @@ Each entry: the request, what MusicBrainz returns, what Reprise returns, and why
 |---|---|---|---|
 | Any request answered in XML (no `fmt=`, no JSON `Accept` header, or `fmt=xml`) | XML | `406` with a plain-text message | Out of scope: Heron asks for JSON. |
 | A request MusicBrainz answers that Heron does not make ([out of scope](#out-of-scope)) | The data | `501` with a JSON error naming what is not served | Out of [scope](decisions.md). |
-| A search whose query is not one of Heron's forms: words without a field, other fields, `AND` and `OR` mixed without parentheses | Hits | `501` | Out of [scope](decisions.md); see [M3](roadmap/m3-search.md). |
+| A search whose query is not one of Heron's forms: words without a field, other fields, `AND` and `OR` mixed without parentheses, more than 8 levels of parentheses, over 2 KB or 128 words | Hits | `501` | Out of [scope](decisions.md); see [M3](roadmap/m3-search.md). |
 | A search with Chinese or Japanese words | Ideographs indexed one by one, Katakana as Hiragana, Traditional Chinese as Simplified | Words of letters and digits, folded to ASCII | Tantivy's analysers; to measure with the corpus. |

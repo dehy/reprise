@@ -26,10 +26,12 @@ pub enum Value {
 }
 
 pub fn parse(text: &str) -> Option<Query> {
+    let text = text.trim();
     let mut p = Parser {
-        s: text.trim().as_bytes(),
+        s: text.as_bytes(),
         at: 0,
         text,
+        depth: 0,
     };
     let q = p.query()?;
     p.space();
@@ -40,7 +42,12 @@ struct Parser<'a> {
     s: &'a [u8],
     at: usize,
     text: &'a str,
+    /// Parentheses open around the clause being read.
+    depth: usize,
 }
+
+/// Heron nests at most 3 levels; the parser recurses once per level.
+const MAX_DEPTH: usize = 8;
 
 impl Parser<'_> {
     fn space(&mut self) {
@@ -102,7 +109,12 @@ impl Parser<'_> {
 
     fn clause(&mut self) -> Option<Query> {
         if self.eat(b'(') {
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                return None;
+            }
             let q = self.query()?;
+            self.depth -= 1;
             return self.eat(b')').then_some(q);
         }
         self.space();
@@ -185,6 +197,7 @@ mod tests {
 
     #[test]
     fn parses_herons_queries() {
+        assert_eq!(parse("  recording:a "), Some(f("recording", w("a"))));
         assert_eq!(
             parse(r#"release:"OK \"Computer\" \\ 2" AND artist:"Björk""#),
             Some(Query::And(vec![
@@ -236,6 +249,7 @@ mod tests {
             "(a:b",
             "a:b c:d",
             "a:(b AND c)",
+            &format!("{}a:b{}", "(".repeat(100_000), ")".repeat(100_000)),
         ] {
             assert_eq!(parse(q), None, "{q}");
         }

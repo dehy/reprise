@@ -3,13 +3,13 @@
 -- every release it is on, and its hit. A recording that is no video has
 -- `"video":null`, the one null MusicBrainz keeps: written as a marker that
 -- the builder replaces, since `nn` would drop it.
-SELECT rec.gid::VARCHAR AS id, rec.name AS recording, [ac.text] AS artist, rec.comment AS comment,
+SELECT rec.name AS recording, [ac.text] AS artist, rec.comment AS comment,
   coalesce(o.titles, []) AS release, coalesce(o.statuses, []) AS status, coalesce(o.ptypes, []) AS primarytype,
   coalesce(o.rgids, []) AS rgid, coalesce(o.reids, []) AS reid,
   nn({'id': rec.gid::VARCHAR, 'artist-credit-id': ac.gid, 'title': rec.name, 'length': rec.length,
       'disambiguation': nullif(rec.comment, ''),
       'video': CASE WHEN rec.video THEN 'true'::JSON ELSE '"reprise:null"'::JSON END,
-      'artist-credit': ac.aliased, 'first-release-date': o.first, 'releases': o.parts,
+      'artist-credit': ac.aliased, 'first-release-date': fr.date, 'releases': o.parts,
       'isrcs': i.v, 'tags': tg.v}) AS hit
 FROM c rec
 LEFT JOIN ac_search ac ON ac.id = rec.artist_credit
@@ -18,7 +18,6 @@ LEFT JOIN (
     list(DISTINCT rs.name) AS titles, list(DISTINCT lower(rs.status)) FILTER (rs.status IS NOT NULL) AS statuses,
     list(DISTINCT lower(rs.ptype)) FILTER (rs.ptype IS NOT NULL) AS ptypes,
     list(DISTINCT rs.rgid::VARCHAR) AS rgids, list(DISTINCT rs.gid::VARCHAR) AS reids,
-    arg_min(rs.date, rs.k) AS first,
     list(nn({'id': rs.gid::VARCHAR, 'status-id': rs.status_gid::VARCHAR, 'artist-credit-id': rs.ac_gid,
       'count': rs.media, 'title': rs.name, 'status': rs.status, 'disambiguation': nullif(rs.comment, ''),
       'artist-credit': rs.credit, 'release-group': rs.rg_doc, 'date': rs.date, 'country': rs.country,
@@ -33,6 +32,13 @@ LEFT JOIN (
   WHERE t.recording IN (SELECT id FROM c)
   GROUP BY t.recording
 ) o ON o.recording = rec.id
+-- The earliest date of any release event, with a country or not.
+LEFT JOIN (
+  SELECT t.recording, arg_min((e.ev).date, e.k) AS date
+  FROM track t JOIN medium m ON m.id = t.medium JOIN release_event e ON e.release = m.release
+  WHERE e.k IS NOT NULL AND t.recording IN (SELECT id FROM c)
+  GROUP BY t.recording
+) fr ON fr.recording = rec.id
 LEFT JOIN (
   SELECT recording, list(isrc ORDER BY id) AS v FROM isrc WHERE recording IN (SELECT id FROM c) GROUP BY recording
 ) i ON i.recording = rec.id
